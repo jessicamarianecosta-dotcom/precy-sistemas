@@ -19,6 +19,7 @@ import {
 import { formatCnpj, formatCep, onlyDigits, isValidCnpjLength } from '@/lib/utils/mask'
 import { useCnpjLookup } from '@/hooks/useCnpjLookup'
 import { useCepLookup } from '@/hooks/useCepLookup'
+import { useSubscription } from '@/hooks/useSubscription'
 import { SituacaoCadastralBadge } from '@/components/ui/SituacaoCadastralBadge'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -216,6 +217,15 @@ export default function FornecedoresPage() {
   const qc = useQueryClient()
   const { companyId } = useCompanyId()
   const { toast } = useToast()
+
+  // Bifurcação por plano (projeto "Reestruturação do Precy Essencial", seção
+  // 4): Pro sempre vê o formulário completo (isPro é sempre true nesse
+  // branch). Basic/Essencial começam só com os campos realmente úteis pro
+  // dia a dia — nome, categoria, contato — e podem expandir pros demais
+  // (CNPJ, endereço, condições comerciais, avaliação) se precisarem.
+  const { data: sub } = useSubscription()
+  const isPro = sub?.isPro ?? false
+  const [showMoreFields, setShowMoreFields] = useState(false)
 
   // UI state
   const [view, setView] = useState<Supplier | null>(null)
@@ -1135,6 +1145,8 @@ export default function FornecedoresPage() {
                     <input className="input" placeholder="Ex: Fornecedor ABC"
                       value={form.name ?? ''} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
                   </div>
+                  {(isPro || showMoreFields) && (
+                  <>
                   <div>
                     <label className="label">Razão Social</label>
                     <input className="input" value={form.legal_name ?? ''} onChange={e => setForm(f => ({ ...f, legal_name: e.target.value }))} />
@@ -1168,6 +1180,8 @@ export default function FornecedoresPage() {
                     <label className="label">Inscrição Estadual</label>
                     <input className="input" value={form.state_registration ?? ''} onChange={e => setForm(f => ({ ...f, state_registration: e.target.value }))} />
                   </div>
+                  </>
+                  )}
                   <div>
                     <label className="label">Categoria</label>
                     <select className="input" value={form.category ?? ''} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}>
@@ -1187,6 +1201,8 @@ export default function FornecedoresPage() {
                     <label className="label">E-mail</label>
                     <input className="input" type="email" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
                   </div>
+                  {(isPro || showMoreFields) && (
+                  <>
                   <div>
                     <label className="label">Site</label>
                     <input className="input" placeholder="https://" value={form.website ?? ''} onChange={e => setForm(f => ({ ...f, website: e.target.value }))} />
@@ -1209,9 +1225,23 @@ export default function FornecedoresPage() {
                     </button>
                     <span className="text-xs text-text-secondary dark:text-stone-400">{form.is_active ? 'Ativo' : 'Inativo'}</span>
                   </div>
+                  </>
+                  )}
                 </div>
               </section>
 
+              {!isPro && !showMoreFields && (
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFields(true)}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  + Adicionar CNPJ, endereço, condições comerciais e avaliação
+                </button>
+              )}
+
+              {(isPro || showMoreFields) && (
+              <>
               {/* Endereço */}
               <section>
                 <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-3">Endereço</p>
@@ -1339,6 +1369,8 @@ export default function FornecedoresPage() {
                   </div>
                 </div>
               </section>
+              </>
+              )}
 
               {/* Observações */}
               <section>
