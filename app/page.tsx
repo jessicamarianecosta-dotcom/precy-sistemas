@@ -6,6 +6,7 @@ import { StatsSection } from '@/components/landing/StatsSection'
 import { LivePreview } from '@/components/landing/LivePreview'
 import { PricingSection, RoadmapSection, SuggestionsSection } from '@/components/landing/PlansSection'
 import { AppCalloutSection } from '@/components/landing/AppCalloutSection'
+import { MontagemCalloutSection } from '@/components/landing/MontagemCalloutSection'
 import { FAQSection } from '@/components/landing/FAQSection'
 import { StickyMobileCTA } from '@/components/landing/StickyMobileCTA'
 
@@ -406,6 +407,9 @@ export default function LandingPage() {
 
       {/* ── FAQ ── */}
       <FAQSection />
+
+      {/* ── PRECY MONTAGEM (produto à parte, grátis no Pro) ── */}
+      <MontagemCalloutSection />
 
       {/* ── PRICING ── */}
       <PricingSection />

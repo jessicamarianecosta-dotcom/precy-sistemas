@@ -4,18 +4,18 @@ import Link from 'next/link'
 import { MontagemStudio } from '@/components/montagem/MontagemStudio'
 import { MontagemPaywall } from '@/components/montagem/MontagemPaywall'
 import { ThemeToggleButton } from '@/components/montagem/ThemeToggleButton'
-import { hasActivePrecySubscription } from '@/lib/montagem/subscriberAccess'
+import { hasFreeMontagemAccess } from '@/lib/montagem/subscriberAccess'
 import { MONTAGEM_ACCESS_COOKIE, verifyMontagemAccess } from '@/lib/montagem/accessCookie'
 
 export const metadata: Metadata = {
   title: 'Montagem de Artes Gráficas Online',
-  description: 'Monte e aproveite artes para impressão em folhas (A4, A3, A5 ou personalizada) ou bobinas. Calcule o encaixe exato, visualize e exporte em PDF ou PNG — grátis para assinantes do Precy+, ou avulso por R$ 27,00/ano.',
+  description: 'Monte e aproveite artes para impressão em folhas (A4, A3, A5 ou personalizada) ou bobinas. Calcule o encaixe exato, visualize e exporte em PDF ou PNG — grátis no plano Pro do Precy+, ou avulso por R$ 27,00/ano.',
   alternates: { canonical: '/montagem' },
   robots: { index: true, follow: true },
 }
 
 async function hasMontagemAccess(): Promise<boolean> {
-  if (await hasActivePrecySubscription()) return true
+  if (await hasFreeMontagemAccess()) return true
 
   const cookieStore = await cookies()
   const token = cookieStore.get(MONTAGEM_ACCESS_COOKIE)?.value

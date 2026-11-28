@@ -21,18 +21,18 @@ export function MontagemPaywall() {
 
       <div className="rounded-xl border border-border dark:border-border-dark p-4 text-left space-y-2">
         <p className="text-sm font-semibold text-text-primary dark:text-stone-100 flex items-center gap-1.5">
-          <Sparkles size={14} className="text-primary" /> Já é assinante do Precy+?
+          <Sparkles size={14} className="text-primary" /> Já é assinante do plano Pro?
         </p>
         <p className="text-sm text-text-secondary dark:text-stone-400">
-          O Precy Montagem está incluído de graça no seu plano —{' '}
+          O Precy Montagem está incluído de graça no Pro —{' '}
           <Link href="/login" className="text-primary hover:underline font-medium">faça login</Link> pra usar direto.
         </p>
       </div>
 
       <div className="rounded-xl border border-border dark:border-border-dark p-4 text-left space-y-2">
-        <p className="text-sm font-semibold text-text-primary dark:text-stone-100">Não usa o Precy+?</p>
+        <p className="text-sm font-semibold text-text-primary dark:text-stone-100">Não tem o plano Pro?</p>
         <p className="text-sm text-text-secondary dark:text-stone-400">
-          Compre o acesso avulso só ao Montagem, sem assinar o resto do sistema — <strong className="text-text-primary dark:text-stone-100">R$ 27,00 por 1 ano</strong>.
+          Nos planos Basic e Essencial, ou sem assinar o Precy+, compre o acesso avulso só ao Montagem — <strong className="text-text-primary dark:text-stone-100">R$ 27,00 por 1 ano</strong>.
         </p>
         {/* Rótulo curto de propósito: o botão força white-space: nowrap
            (globals.css) — um texto mais longo com o preço junto vazava

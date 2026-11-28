@@ -64,6 +64,7 @@ const PLAN_FEATURES: Record<PlanId, string[]> = {
     'Financeiro avançado (fluxo de caixa, DRE, metas)',
     'Projeção de caixa e alertas automáticos',
     'Contas recorrentes e parcelamentos',
+    'Precy Montagem incluído (imposição de artes, avulso R$ 27/ano)',
     'Biblioteca Precy+ com produtos prontos',
     'Conteúdos e cursos exclusivos',
     'Suporte prioritário via WhatsApp',
@@ -110,6 +111,7 @@ const COMPARE_GROUPS: { group: string; items: Feature[] }[] = [
   {
     group: 'Premium',
     items: [
+      { label: 'Precy Montagem (imposição de artes)', essencial: 'R$ 27/ano à parte', pro: true, highlight: true },
       { label: 'Biblioteca Precy+',                essencial: false, pro: true },
       { label: 'Conteúdos exclusivos',             essencial: false, pro: true },
       { label: 'Suporte prioritário WhatsApp',     essencial: false, pro: true },
