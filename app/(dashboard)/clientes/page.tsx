@@ -23,6 +23,7 @@ import { ptBR } from 'date-fns/locale'
 import { formatCnpj, formatCpf, formatCep, onlyDigits, isValidCnpjLength } from '@/lib/utils/mask'
 import { useCnpjLookup } from '@/hooks/useCnpjLookup'
 import { useCepLookup } from '@/hooks/useCepLookup'
+import { useSubscription } from '@/hooks/useSubscription'
 import { SituacaoCadastralBadge } from '@/components/ui/SituacaoCadastralBadge'
 
 /* ─── Tipos ─── */
@@ -115,6 +116,14 @@ export default function ClientesPage() {
   const { toast } = useToast()
 
   const { companyId } = useCompanyId()
+  // Bifurcação por plano (projeto "Reestruturação do Precy Essencial", seção 4):
+  // Pro sempre vê o formulário completo (isPro é sempre true nesse branch, então
+  // o "||" abaixo nunca muda o comportamento dele). Basic/Essencial começam com
+  // CNPJ/CPF e Endereço recolhidos — "cadastro simples" — e podem expandir com
+  // um clique se precisarem desses campos.
+  const { data: sub } = useSubscription()
+  const isPro = sub?.isPro ?? false
+  const [showMoreFields, setShowMoreFields] = useState(false)
   const [showModal,  setShowModal]  = useState(false)
   const [editingId,  setEditingId]  = useState<string | null>(null)
   const [search,     setSearch]     = useState('')
@@ -665,6 +674,8 @@ export default function ClientesPage() {
               onSubmit={handleSubmit(d => saveMutation.mutate(d))}
               className="flex-1 overflow-y-auto p-6 space-y-4"
             >
+              {(isPro || showMoreFields) && (
+              <>
               {/* Pessoa física / jurídica */}
               <div className="flex items-center gap-2">
                 {(['pf', 'pj'] as const).map(pt => (
@@ -720,6 +731,8 @@ export default function ClientesPage() {
                   />
                 </Field>
               )}
+              </>
+              )}
 
               {/* Nome / Razão Social */}
               <Field label={personType === 'pj' ? 'Razão Social *' : 'Nome completo *'} error={errors.name?.message}>
@@ -767,6 +780,8 @@ export default function ClientesPage() {
                 </Field>
               </div>
 
+              {(isPro || showMoreFields) && (
+              <>
               {/* Endereço */}
               <div className="pt-1 border-t border-border dark:border-border-dark" />
               <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Endereço</p>
@@ -838,6 +853,18 @@ export default function ClientesPage() {
                   </Field>
                 </div>
               </div>
+              </>
+              )}
+
+              {!isPro && !showMoreFields && (
+                <button
+                  type="button"
+                  onClick={() => setShowMoreFields(true)}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  + Adicionar CNPJ/CPF e endereço
+                </button>
+              )}
 
               {/* Observações */}
               <Field label="Observações">
