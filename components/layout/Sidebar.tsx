@@ -195,11 +195,10 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
                     <NavLink href={item.href} icon={item.icon} label={item.label} pro={(item as any).pro} essencial={(item as any).essencial} />
                   </li>
                 ))}
-              {group.title === 'Negócio' && hasCatalogAccess && (
-                <li>
-                  <NavLink href="/catalogo" icon={Store} label="Catálogo Online" />
-                </li>
-              )}
+              {/* Catálogo Online: unificado ao módulo Produtos (projeto "Reestruturação
+                  do Precy Essencial", seção 3) — não é mais item próprio do menu.
+                  Nunca aparecia pro Pro (hasCatalogAccess sempre exclui o Pro), então
+                  remover este item daqui não muda nada pra ele. */}
               {group.title === 'Financeiro' && hasNotasFiscaisAccess && (
                 <li>
                   <NavLink href="/notas-fiscais" icon={Receipt} label="Notas Fiscais" />

@@ -12,7 +12,7 @@ import {
   Copy, ExternalLink, DollarSign, Clock, Layers,
   TrendingUp, ChevronRight, Tag, Zap, Ruler, FileText,
   Images, SlidersHorizontal, Save, AlertCircle, Upload,
-  Globe,
+  Globe, Check, Store, Settings, Tags, CreditCard,
 } from 'lucide-react'
 import { ProductGalleryUpload } from '@/components/catalog/ProductGalleryUpload'
 import { VariationsEditor, type VariationsEditorHandle } from '@/components/catalog/VariationsEditor'
@@ -226,6 +226,43 @@ export default function ProdutosPage() {
   // em qualquer plano. Esconder/desabilitar aqui é só UX; a checagem que
   // realmente protege é requireCatalogAccess() no servidor.
   const hasCatalogAccess = (sub?.data?.isTrial ?? false) || canAccessCatalog(userEmail, sub?.data?.plan)
+  const isPro = sub?.data?.isPro ?? false
+
+  // Projeto "Reestruturação do Precy Essencial" (seção 3): pra quem tem
+  // Catálogo Online (nunca o Pro — hasCatalogAccess já exclui), Produtos e
+  // Catálogo viram o mesmo módulo. Foto de capa de cada produto + link da
+  // loja direto aqui, sem precisar ir em outra tela.
+  const { data: primaryImages } = useQuery<Record<string, string>>({
+    queryKey: ['product-primary-images', companyId],
+    enabled:  !!companyId && hasCatalogAccess,
+    queryFn:  async () => {
+      const { data } = await (supabase.from('product_images') as any)
+        .select('product_id, url')
+        .eq('company_id', companyId!)
+        .eq('is_primary', true)
+        .eq('media_type', 'image')
+      const map: Record<string, string> = {}
+      for (const row of data ?? []) map[row.product_id] = row.url
+      return map
+    },
+  })
+
+  const { data: storeSlug } = useQuery<string | null>({
+    queryKey: ['catalogo-slug', companyId],
+    enabled:  !!companyId && hasCatalogAccess,
+    queryFn:  async () => {
+      const { data } = await (supabase.from('catalog_settings') as any)
+        .select('slug').eq('company_id', companyId!).maybeSingle()
+      return (data?.slug as string | undefined) ?? null
+    },
+  })
+  const [copiedLink, setCopiedLink] = useState(false)
+  function copyStoreLink() {
+    if (!storeSlug) return
+    navigator.clipboard.writeText(`${window.location.origin}/loja/${storeSlug}`)
+    setCopiedLink(true)
+    setTimeout(() => setCopiedLink(false), 2000)
+  }
 
   const { data: catalogCategories } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['catalog_categories', companyId],
@@ -573,6 +610,54 @@ export default function ProdutosPage() {
       <Header title="Produtos" subtitle="Gerencie seu catálogo de produtos" />
       <div className="p-3 sm:p-5 lg:p-6 space-y-4">
 
+        {/* Loja Online — Produtos e Catálogo no mesmo módulo (projeto
+            "Reestruturação do Precy Essencial", seção 3). Pro não tem
+            Catálogo Online (hasCatalogAccess já exclui), então este bloco
+            nunca aparece pra ele. */}
+        {hasCatalogAccess && (
+          <div className="card p-4 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-primary-50 dark:bg-primary/10 flex items-center justify-center flex-shrink-0">
+                <Store size={18} className="text-primary" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-text-primary dark:text-stone-100">Sua loja online</p>
+                {storeSlug ? (
+                  <p className="text-xs text-text-muted truncate">{`${typeof window !== 'undefined' ? window.location.origin : 'precyplus.com.br'}/loja/${storeSlug}`}</p>
+                ) : (
+                  <p className="text-xs text-text-muted">Configure o endereço da sua loja pra publicar produtos</p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap flex-shrink-0">
+              {storeSlug && (
+                <>
+                  <button onClick={copyStoreLink} className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5">
+                    {copiedLink ? <Check size={13} className="text-success" /> : <Copy size={13} />}
+                    {copiedLink ? 'Copiado!' : 'Copiar link'}
+                  </button>
+                  <a href={`/loja/${storeSlug}`} target="_blank" rel="noreferrer"
+                    className="btn-secondary text-xs flex items-center gap-1.5 px-3 py-1.5">
+                    <ExternalLink size={13} /> Ver loja
+                  </a>
+                </>
+              )}
+              <button onClick={() => router.push('/catalogo?aba=categorias')} title="Categorias do catálogo"
+                className="p-2 rounded-lg text-text-muted hover:text-primary hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+                <Tags size={15} />
+              </button>
+              <button onClick={() => router.push('/catalogo?aba=pagamentos')} title="Pagamentos da loja"
+                className="p-2 rounded-lg text-text-muted hover:text-primary hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+                <CreditCard size={15} />
+              </button>
+              <button onClick={() => router.push('/catalogo?aba=configuracoes')} title="Personalizar loja"
+                className="p-2 rounded-lg text-text-muted hover:text-primary hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+                <Settings size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Toolbar */}
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
           <div className="relative w-full sm:w-72">
@@ -594,7 +679,27 @@ export default function ProdutosPage() {
           </div>
         </div>
 
-        {/* Tabela */}
+        {/* Tabela — layout original, intocado para o Pro (regra absoluta do
+            projeto). Essencial/Basic com Catálogo Online ganham um grid de
+            cards com foto (seção 3); sem Catálogo Online, mesma lista de
+            sempre em blocos/tabela (ninguém perde nada do que já existia). */}
+        {!isPro && hasCatalogAccess ? (
+          <ProdutosEssencialGrid
+            isLoading={isLoading}
+            filtered={filtered}
+            primaryImages={primaryImages}
+            fmt={fmt}
+            safeNum={safeNum}
+            productTypeLabel={productTypeLabel}
+            onView={setViewProduct}
+            onDuplicate={handleDuplicate}
+            duplicating={duplicating}
+            onDelete={setDeleteId}
+            onToggleCatalog={handleToggleCatalog}
+            togglingCatalogId={togglingCatalogId}
+            onNew={() => setShowForm(true)}
+          />
+        ) : (
         <div className="card p-0 overflow-hidden">
           {isLoading ? (
             <div className="p-6"><SkeletonTable rows={5} /></div>
@@ -756,6 +861,7 @@ export default function ProdutosPage() {
             </>
           )}
         </div>
+        )}
       </div>
 
       {/* ═══════════════════════════════════════
@@ -1572,6 +1678,100 @@ export default function ProdutosPage() {
       {showImportModal && companyId && (
         <ImportCatalogModal companyId={companyId} onClose={() => setShowImportModal(false)} />
       )}
+    </div>
+  )
+}
+
+/* ─────────────────────────────────────────────
+   Essencial/Basic: grid de blocos com foto do produto
+   (projeto "Reestruturação do Precy Essencial", seção 3) —
+   nunca renderizado pro Pro, que mantém a tabela original.
+───────────────────────────────────────────── */
+function ProdutosEssencialGrid({
+  isLoading, filtered, primaryImages, fmt, safeNum, productTypeLabel,
+  onView, onDuplicate, duplicating, onDelete, onToggleCatalog, togglingCatalogId, onNew,
+}: any) {
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="card p-0 overflow-hidden animate-pulse">
+            <div className="aspect-square bg-stone-100 dark:bg-white/5" />
+            <div className="p-3 space-y-2">
+              <div className="h-3 w-3/4 bg-stone-100 dark:bg-white/5 rounded" />
+              <div className="h-3 w-1/2 bg-stone-100 dark:bg-white/5 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  if (filtered.length === 0) {
+    return (
+      <EmptyState icon={Package} title="Nenhum produto cadastrado"
+        description="Cadastre seus produtos para usar em pedidos, orçamentos e no catálogo online."
+        action={{ label: '+ Novo Produto', onClick: onNew }} />
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+      {filtered.map((p: Product) => {
+        const photo = primaryImages?.[p.id]
+        return (
+          <div key={p.id}
+            className="card p-0 overflow-hidden group cursor-pointer hover:shadow-md transition-shadow"
+            onClick={() => onView(p)}
+          >
+            <div className="aspect-square bg-primary-50 dark:bg-primary/10 relative flex items-center justify-center overflow-hidden">
+              {photo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photo} alt={p.name} className="w-full h-full object-cover" />
+              ) : (
+                <Package size={32} className="text-primary/40" />
+              )}
+              <span className={clsx(
+                'absolute top-2 left-2 badge text-[9px]',
+                p.is_published_catalog ? 'badge-success' : 'bg-white/90 dark:bg-black/60 text-text-secondary dark:text-stone-300'
+              )}>
+                {p.is_published_catalog ? 'Publicado' : 'Não publicado'}
+              </span>
+            </div>
+            <div className="p-3">
+              <p className="text-sm font-semibold text-text-primary dark:text-stone-100 leading-snug line-clamp-2 min-h-[2.5em]">{p.name}</p>
+              <div className="flex items-center justify-between mt-1.5">
+                <span className="badge badge-primary text-[9px]">{p.category}</span>
+                <span className="text-sm font-bold text-primary">{fmt(p.final_price)}</span>
+              </div>
+              <div className="flex items-center gap-1 mt-2.5 pt-2.5 border-t border-border dark:border-border-dark" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+                <button onClick={() => onView(p)}
+                  className="flex-1 flex items-center justify-center gap-1 py-1.5 text-[11px] font-medium rounded-lg border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-colors">
+                  <Edit2 size={11} /> Editar
+                </button>
+                <button
+                  onClick={() => onToggleCatalog(p)}
+                  disabled={togglingCatalogId === p.id}
+                  title={p.is_published_catalog ? 'Despublicar do catálogo' : 'Publicar no catálogo'}
+                  className="p-1.5 rounded-lg text-text-muted hover:text-success hover:bg-success-light transition-colors disabled:opacity-50"
+                >
+                  {togglingCatalogId === p.id
+                    ? <Loader2 size={13} className="animate-spin" />
+                    : <Globe size={13} className={p.is_published_catalog ? 'text-success' : undefined} />}
+                </button>
+                <button onClick={() => onDuplicate(p)} disabled={duplicating}
+                  className="p-1.5 rounded-lg text-text-muted hover:text-info hover:bg-info-light transition-colors" title="Duplicar">
+                  <Copy size={13} />
+                </button>
+                <button onClick={() => onDelete(p.id)}
+                  className="p-1.5 rounded-lg text-text-muted hover:text-error hover:bg-error-light transition-colors" title="Excluir">
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
