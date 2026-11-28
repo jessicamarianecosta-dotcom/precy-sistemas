@@ -4,6 +4,7 @@ import { useState, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useCompanyId } from '@/hooks/useCompanyId'
+import { useSubscription } from '@/hooks/useSubscription'
 import { useToast } from '@/components/ui/Toaster'
 import { Header } from '@/components/layout/Header'
 import { clsx } from 'clsx'
@@ -85,6 +86,14 @@ export default function AgendaPage() {
   const qc          = useQueryClient()
   const { toast }   = useToast()
   const { companyId } = useCompanyId()
+  // Bifurcação por plano (projeto "Reestruturação do Precy Essencial",
+  // seção 4): Pro mantém a grade de calendário mensal atual; Basic/Essencial
+  // recebem uma lista linear "o que vem por aí", mais fácil de ler pra quem
+  // nunca usou agenda de produção. Os modais de criar/editar e de ver
+  // evento continuam os mesmos pros dois planos — a diferença é só em como
+  // os eventos do mês são navegados/exibidos.
+  const sub   = useSubscription()
+  const isPro = sub?.data?.isPro ?? false
 
   /* ── State ── */
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -255,7 +264,8 @@ export default function AgendaPage() {
       <Header title="Agenda" subtitle="Calendário de produção, entregas e tarefas" />
 
       <div className="p-3 sm:p-5 lg:p-6 space-y-4">
-
+      {isPro ? (
+      <>
         {/* ── Toolbar ── */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           {/* Month navigation */}
@@ -548,6 +558,17 @@ export default function AgendaPage() {
             </div>
           </div>
         )}
+      </>
+      ) : (
+        <AgendaEssencialContent
+          currentDate={currentDate}
+          setCurrentDate={setCurrentDate}
+          tasks={tasks}
+          orders={orders}
+          onOpenNew={() => openNew()}
+          onViewEvent={setViewEvent}
+        />
+      )}
       </div>
 
       {/* ══════════════════════════════════════════
@@ -804,3 +825,120 @@ export default function AgendaPage() {
     </div>
   )
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   AGENDA — VIEW ESSENCIAL/BASIC (novo)
+   Projeto "Reestruturação do Precy Essencial", seção 4: em vez da grade
+   de calendário (7 colunas, categorias, legenda), uma lista linear dos
+   compromissos do mês agrupados por dia — "o que vem por aí", sem
+   precisar entender uma grade antes de achar a informação. Reusa os
+   mesmos dados (tasks/orders do mês) e o mesmo modal de visualização
+   de evento da view Pro. ═══════════════════════════════════════════ */
+function AgendaEssencialContent({
+  currentDate, setCurrentDate, tasks, orders, onOpenNew, onViewEvent,
+}: {
+  currentDate: Date
+  setCurrentDate: (updater: (d: Date) => Date) => void
+  tasks?: CalTask[]
+  orders?: Order[]
+  onOpenNew: () => void
+  onViewEvent: (e: { type: 'task' | 'order'; data: CalTask | Order }) => void
+}) {
+  type Row =
+    | { key: string; date: string; kind: 'task';  item: CalTask }
+    | { key: string; date: string; kind: 'order'; item: Order }
+
+  const rows: Row[] = [
+    ...(tasks ?? []).map(t => ({ key: `t-${t.id}`, date: t.date, kind: 'task' as const, item: t })),
+    ...(orders ?? []).filter(o => !!o.due_date).map(o => ({ key: `o-${o.id}`, date: o.due_date!.split('T')[0], kind: 'order' as const, item: o })),
+  ].sort((a, b) => a.date === b.date ? 0 : a.date > b.date ? 1 : -1)
+
+  // Agrupa por dia, na ordem em que aparecem (já ordenado acima).
+  const groups: { date: string; rows: Row[] }[] = []
+  for (const row of rows) {
+    const last = groups[groups.length - 1]
+    if (last && last.date === row.date) last.rows.push(row)
+    else groups.push({ date: row.date, rows: [row] })
+  }
+
+  return (
+    <>
+      {/* Toolbar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button onClick={() => setCurrentDate(d => subMonths(d, 1))}
+            className="p-2 rounded-xl border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all">
+            <ChevronLeft size={16} />
+          </button>
+          <h2 className="text-base font-bold text-text-primary dark:text-stone-100 min-w-[160px] text-center capitalize">
+            {format(currentDate, 'MMMM yyyy', { locale: ptBR })}
+          </h2>
+          <button onClick={() => setCurrentDate(d => addMonths(d, 1))}
+            className="p-2 rounded-xl border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all">
+            <ChevronRight size={16} />
+          </button>
+        </div>
+        <button onClick={onOpenNew} className="btn-primary flex items-center gap-1.5 text-sm px-4 py-2">
+          <Plus size={15} /> Nova tarefa
+        </button>
+      </div>
+
+      {/* Lista agrupada por dia */}
+      {groups.length === 0 ? (
+        <div className="card text-center py-12">
+          <CalendarDays size={28} className="mx-auto mb-3 text-text-muted opacity-40" />
+          <p className="text-sm font-medium text-text-primary dark:text-stone-100">Nada marcado neste mês</p>
+          <button onClick={onOpenNew} className="mt-3 text-xs text-primary hover:underline">+ Adicionar tarefa</button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {groups.map(g => (
+            <div key={g.date} className="card">
+              <p className="text-xs font-bold uppercase tracking-wider text-text-muted dark:text-stone-500 mb-3 capitalize">
+                {format(parseISO(g.date), "EEEE, d 'de' MMMM", { locale: ptBR })}
+              </p>
+              <div className="space-y-2">
+                {g.rows.map(r => {
+                  if (r.kind === 'order') {
+                    const o = r.item
+                    return (
+                      <button key={r.key} onClick={() => onViewEvent({ type: 'order', data: o })}
+                        className={clsx('w-full text-left p-3 rounded-xl border transition-all hover:-translate-y-0.5',
+                          ORDER_STATUS_COLOR[o.status] ?? ORDER_STATUS_COLOR.pending)}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold truncate">📦 {o.service_name || 'Pedido'}</p>
+                            <p className="text-[11px] opacity-75 truncate">{o.customers?.name ?? 'Sem cliente'} · {o.order_number}</p>
+                          </div>
+                          <p className="text-sm font-bold flex-shrink-0">{fmt(o.total)}</p>
+                        </div>
+                      </button>
+                    )
+                  }
+                  const t = r.item
+                  const cfg = CATEGORY_CONFIG[t.category] ?? CATEGORY_CONFIG.task
+                  return (
+                    <button key={r.key} onClick={() => onViewEvent({ type: 'task', data: t })}
+                      className={clsx('w-full text-left p-3 rounded-xl border border-border dark:border-border-dark bg-white dark:bg-white/[0.02] transition-all hover:-translate-y-0.5',
+                        t.status === 'done' && 'opacity-60')}>
+                      <div className="flex items-center gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <p className={clsx('text-sm font-medium text-text-primary dark:text-stone-100 truncate', t.status === 'done' && 'line-through')}>
+                            {cfg.emoji} {t.title}
+                          </p>
+                          {t.time && <p className="text-[11px] text-text-muted mt-0.5">{t.time.slice(0, 5)} h</p>}
+                        </div>
+                        {t.status === 'done' && <CheckCircle2 size={14} className="text-green-500 flex-shrink-0" />}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
