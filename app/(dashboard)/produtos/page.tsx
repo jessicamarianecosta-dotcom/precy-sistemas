@@ -12,6 +12,7 @@ import {
   Copy, ExternalLink, DollarSign, Clock, Layers,
   TrendingUp, ChevronRight, Tag, Zap, Ruler, FileText,
   Images, SlidersHorizontal, Save, AlertCircle, Upload,
+  Globe,
 } from 'lucide-react'
 import { ProductGalleryUpload } from '@/components/catalog/ProductGalleryUpload'
 import { VariationsEditor, type VariationsEditorHandle } from '@/components/catalog/VariationsEditor'
@@ -469,6 +470,31 @@ export default function ProdutosPage() {
     }
   }
 
+  /* ── Publicar/despublicar no catálogo direto da lista ── */
+  // Projeto "Reestruturação do Precy Essencial" (seção 3): Produtos +
+  // Catálogo Online unificados pra quem não é Pro — Pro nem tem acesso ao
+  // catálogo (hasCatalogAccess já reflete isso), então essa ação só
+  // aparece pra Basic/Essencial. Antes só dava pra publicar abrindo a
+  // ficha técnica inteira; agora é um clique na própria lista.
+  const [togglingCatalogId, setTogglingCatalogId] = useState<string | null>(null)
+  async function handleToggleCatalog(p: Product) {
+    if (!companyId) return
+    setTogglingCatalogId(p.id)
+    try {
+      const { error } = await (supabase.from('products') as any)
+        .update({ is_published_catalog: !p.is_published_catalog })
+        .eq('id', p.id)
+      if (error) throw error
+      qc.invalidateQueries({ queryKey: ['products', companyId] })
+      qc.invalidateQueries({ queryKey: ['catalogo_produtos', companyId] })
+      toast('success', p.is_published_catalog ? 'Produto despublicado do catálogo.' : 'Produto publicado no catálogo!')
+    } catch (err: unknown) {
+      toast('error', `Erro ao atualizar: ${(err as Error).message}`)
+    } finally {
+      setTogglingCatalogId(null)
+    }
+  }
+
   /* ── Handlers ── */
   function openEdit(p: Product) {
     setEditingId(p.id)
@@ -600,6 +626,11 @@ export default function ProdutosPage() {
                                   {productTypeLabel(p.product_type)}
                                 </span>
                               )}
+                              {hasCatalogAccess && (
+                                <span className={clsx('badge text-[9px]', p.is_published_catalog ? 'badge-success' : 'bg-stone-100 text-stone-500 dark:bg-white/5 dark:text-stone-500')}>
+                                  {p.is_published_catalog ? 'Publicado' : 'Não publicado'}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <span className="text-base font-bold text-primary flex-shrink-0">{fmt(p.final_price)}</span>
@@ -613,6 +644,18 @@ export default function ProdutosPage() {
                             className="flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-lg border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-colors">
                             <Edit2 size={12} /> Ficha técnica
                           </button>
+                          {hasCatalogAccess && (
+                            <button
+                              onClick={() => handleToggleCatalog(p)}
+                              disabled={togglingCatalogId === p.id}
+                              title={p.is_published_catalog ? 'Despublicar do catálogo' : 'Publicar no catálogo'}
+                              className="p-1.5 rounded-lg text-text-muted hover:text-success hover:bg-success-light transition-colors disabled:opacity-50"
+                            >
+                              {togglingCatalogId === p.id
+                                ? <Loader2 size={14} className="animate-spin" />
+                                : <Globe size={14} className={p.is_published_catalog ? 'text-success' : undefined} />}
+                            </button>
+                          )}
                           <button onClick={() => handleDuplicate(p)}
                             disabled={duplicating}
                             className="p-1.5 rounded-lg text-text-muted hover:text-info hover:bg-info-light transition-colors" title="Duplicar">
@@ -664,6 +707,11 @@ export default function ProdutosPage() {
                                 {productTypeLabel(p.product_type)}
                               </span>
                             )}
+                            {hasCatalogAccess && (
+                              <span className={clsx('badge text-[9px]', p.is_published_catalog ? 'badge-success' : 'bg-stone-100 text-stone-500 dark:bg-white/5 dark:text-stone-500')}>
+                                {p.is_published_catalog ? 'Publicado' : 'Não publicado'}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="p-4 text-sm text-text-secondary dark:text-stone-300">
@@ -677,6 +725,18 @@ export default function ProdutosPage() {
                               className="p-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-primary-50 transition-colors" title="Ver ficha técnica">
                               <Edit2 size={14} />
                             </button>
+                            {hasCatalogAccess && (
+                              <button
+                                onClick={() => handleToggleCatalog(p)}
+                                disabled={togglingCatalogId === p.id}
+                                title={p.is_published_catalog ? 'Despublicar do catálogo' : 'Publicar no catálogo'}
+                                className="p-1.5 rounded-lg text-text-muted hover:text-success hover:bg-success-light transition-colors disabled:opacity-50"
+                              >
+                                {togglingCatalogId === p.id
+                                  ? <Loader2 size={14} className="animate-spin" />
+                                  : <Globe size={14} className={p.is_published_catalog ? 'text-success' : undefined} />}
+                              </button>
+                            )}
                             <button onClick={() => handleDuplicate(p)}
                               disabled={duplicating}
                               className="p-1.5 rounded-lg text-text-muted hover:text-info hover:bg-info-light transition-colors" title="Duplicar">
