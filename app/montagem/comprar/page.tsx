@@ -70,7 +70,7 @@ export default function MontagemComprarPage() {
           <div>
             <h2 className="text-base font-bold text-text-primary dark:text-stone-100">Comece agora</h2>
             <p className="text-sm text-text-secondary dark:text-stone-400 mt-1">
-              Já é assinante do Precy+? O Montagem já está incluído —{' '}
+              Já é assinante do plano Pro? O Montagem já está incluído —{' '}
               <Link href="/login" className="text-primary hover:underline font-medium">faça login</Link> em vez de comprar aqui.
             </p>
           </div>
