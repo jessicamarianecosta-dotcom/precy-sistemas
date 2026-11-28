@@ -192,7 +192,13 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
                 .filter(item => !((item as any).hideForEssencial && isEssencial && !isPro))
                 .map(item => (
                   <li key={item.href}>
-                    <NavLink href={item.href} icon={item.icon} label={item.label} pro={(item as any).pro} essencial={(item as any).essencial} />
+                    <NavLink
+                      href={item.href}
+                      icon={item.icon}
+                      label={item.href === '/produtos' && hasCatalogAccess ? 'Produtos / Loja Online' : item.label}
+                      pro={(item as any).pro}
+                      essencial={(item as any).essencial}
+                    />
                   </li>
                 ))}
               {/* Catálogo Online: unificado ao módulo Produtos (projeto "Reestruturação
