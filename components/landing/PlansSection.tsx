@@ -120,12 +120,12 @@ const COMPARE_GROUPS: { group: string; items: Feature[] }[] = [
 ]
 
 const ROADMAP = [
-  { emoji: '🏬', label: 'Loja Online PRO', desc: 'Vitrine redesenhada e exclusiva do plano PRO, além do Catálogo Online' },
-  { emoji: '💳', label: 'Integração Mercado Pago', desc: 'Pagamento online integrado ao Catálogo Online' },
-  { emoji: '🚚', label: 'Integração SuperFrete', desc: 'Cálculo automático de frete no Catálogo Online' },
-  { emoji: '📲', label: 'WhatsApp', desc: 'Envio de orçamentos e atualizações pelo WhatsApp' },
-  { emoji: '🧠', label: 'IA de Precificação', desc: 'Sugestão automática de preço por categoria' },
-  { emoji: '✅', label: 'Módulo de Tarefas', desc: 'Lista de pendências do dia a dia, com vínculo a pedidos e clientes' },
+  { emoji: '🏬', label: 'Loja Online PRO', desc: 'Vitrine redesenhada e exclusiva do plano PRO, além do Catálogo Online', live: true },
+  { emoji: '💳', label: 'Integração Mercado Pago', desc: 'Pagamento online integrado ao Catálogo Online', live: true },
+  { emoji: '🚚', label: 'Integração SuperFrete', desc: 'Cálculo automático de frete no Catálogo Online', live: true },
+  { emoji: '📲', label: 'WhatsApp', desc: 'Envio de orçamentos e atualizações pelo WhatsApp', live: true },
+  { emoji: '🧠', label: 'IA de Precificação', desc: 'Sugestão automática de preço por categoria', live: false },
+  { emoji: '✅', label: 'Módulo de Tarefas', desc: 'Lista de pendências do dia a dia, com vínculo a pedidos e clientes', live: true },
 ]
 
 const SUGGESTION_CATEGORIES = [
@@ -480,13 +480,13 @@ export function RoadmapSection() {
             style={{ opacity: roadmapVisible ? 1 : 0, transform: roadmapVisible ? 'none' : 'translateY(24px)', transition: 'all 0.5s ease' }}>
             <span className="inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-full mb-4"
               style={{ background: 'rgba(139,108,79,0.08)', color: '#8B6C4F' }}>
-              🗺️ Em construção
+              🗺️ Novidades & roadmap
             </span>
             <h2 className="text-3xl sm:text-4xl font-bold mb-3" style={{ color: '#2C2018' }}>
               🚀 Roadmap PRECY+
             </h2>
             <p className="max-w-lg mx-auto text-sm" style={{ color: '#7A6855' }}>
-              Próximas atualizações planejadas para evoluir o PRECY+.
+              O que já chegou no plano Pro e o que vem a seguir.
               Cada mês novas funcionalidades chegam.
             </p>
           </div>
@@ -510,10 +510,17 @@ export function RoadmapSection() {
                 <span className="text-2xl mb-2 block">{item.emoji}</span>
                 <p className="text-xs font-semibold mb-1" style={{ color: '#2C2018' }}>{item.label}</p>
                 <p className="text-[10px] leading-relaxed" style={{ color: '#B8A898' }}>{item.desc}</p>
-                <div className="mt-2.5 flex items-center gap-1">
-                  <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#8B6C4F', opacity: 0.4 }} />
-                  <span className="text-[9px] font-semibold" style={{ color: '#B8A898' }}>Em breve</span>
-                </div>
+                {item.live ? (
+                  <div className="mt-2.5 flex items-center gap-1">
+                    <CheckCircle size={10} style={{ color: '#5C8B4F' }} />
+                    <span className="text-[9px] font-semibold" style={{ color: '#5C8B4F' }}>Já disponível no Pro</span>
+                  </div>
+                ) : (
+                  <div className="mt-2.5 flex items-center gap-1">
+                    <div className="w-1.5 h-1.5 rounded-full" style={{ background: '#8B6C4F', opacity: 0.4 }} />
+                    <span className="text-[9px] font-semibold" style={{ color: '#B8A898' }}>Em breve</span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
