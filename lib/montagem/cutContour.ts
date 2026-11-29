@@ -60,7 +60,8 @@ export async function generateCutContourForArt(art: ImportedArt, offsetMm: numbe
   // aplicar, e o resultado final é recolocado na origem da arte subtraindo
   // esse padding.
   const closingRadiusPx = Math.max(1, width / 700)
-  const paddingPx = Math.ceil(Math.max(0, offsetPx) + closingRadiusPx) + 2
+  const blurRadiusPx = closingRadiusPx
+  const paddingPx = Math.ceil(Math.max(0, offsetPx) + closingRadiusPx + blurRadiusPx) + 2
 
   const canvas = document.createElement('canvas')
   canvas.width = width + paddingPx * 2
@@ -88,11 +89,14 @@ export async function generateCutContourForArt(art: ImportedArt, offsetMm: numbe
     // Fecha pontes/reentrâncias finas (ex: pernas de uma letra bem próximas)
     // antes de traçar, evitando que o contorno se auto-intersecte.
     closingRadiusPx,
-    // Suaviza o traçado bruto pra eliminar o serrilhado ("escada") de
-    // traçar pixels em bordas diagonais/curvas, sem perder pontas finas
-    // (a janela é pequena e local, não arredonda cantos de verdade).
-    smoothingWindow: 2,
-    smoothingPasses: 2,
+    // Desfoca a máscara (e rebinariza) ANTES de traçar, pra eliminar o
+    // serrilhado em escada de traçar pixels em bordas diagonais/curvas.
+    // Importante: isto suaviza a MÁSCARA, não as coordenadas do polígono —
+    // por isso não corre o risco de "fechar" uma reentrância estreita (o nó
+    // de um laço, a folga entre duas pontas de fita) fazendo os dois lados
+    // se cruzarem, como aconteceria suavizando o contorno já traçado.
+    blurRadiusPx,
+    blurPasses: 2,
     // Epsilon pequeno o bastante pra manter pontas finas (ex: raios, pontas
     // de letras) em vez de arredondá-las na simplificação.
     simplifyEpsilon: Math.max(0.35, width / 1000),

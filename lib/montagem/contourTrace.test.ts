@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeMaskByRadius, dilateMask, dilateMaskByRadius, erodeMaskByRadius, findConnectedComponents, polygonArea, simplifyPolygon, smoothPolygon, traceBoundary, traceMaskContours } from './contourTrace'
+import { blurMaskAndRethreshold, closeMaskByRadius, dilateMask, dilateMaskByRadius, erodeMaskByRadius, findConnectedComponents, polygonArea, simplifyPolygon, smoothPolygon, traceBoundary, traceMaskContours } from './contourTrace'
 
 function makeMask(width: number, height: number, fill: (x: number, y: number) => boolean): Uint8Array {
   const mask = new Uint8Array(width * height)
@@ -100,6 +100,44 @@ describe('closeMaskByRadius', () => {
     // então o fechamento não é perfeitamente idempotente — mas não deve
     // "inflar" a forma como uma dilatação pura faria (que cresceria bem mais).
     expect(components[0].area).toBeLessThan(170)
+  })
+})
+
+describe('blurMaskAndRethreshold', () => {
+  it('raio 0 ou passes 0 não altera a máscara', () => {
+    const mask = makeMask(20, 20, (x, y) => x >= 5 && x <= 14 && y >= 5 && y <= 14)
+    expect(Array.from(blurMaskAndRethreshold(mask, 20, 20, 0, 2))).toEqual(Array.from(mask))
+    expect(Array.from(blurMaskAndRethreshold(mask, 20, 20, 2, 0))).toEqual(Array.from(mask))
+  })
+
+  it('o resultado continua sendo uma máscara binária válida (só 0 ou 1)', () => {
+    const mask = makeMask(30, 30, (x, y) => (x + y) % 3 === 0 && x > 5 && y > 5 && x < 25 && y < 25)
+    const blurred = blurMaskAndRethreshold(mask, 30, 30, 2, 2)
+    for (const v of blurred) expect([0, 1]).toContain(v)
+  })
+
+  it('preserva um quadrado sólido sem distorcer a área de forma relevante', () => {
+    const mask = makeMask(20, 20, (x, y) => x >= 5 && x <= 14 && y >= 5 && y <= 14)
+    const blurred = blurMaskAndRethreshold(mask, 20, 20, 1, 2)
+    const components = findConnectedComponents(blurred, 20, 20)
+    expect(components).toHaveLength(1)
+    expect(components[0].area).toBeGreaterThan(60)
+    expect(components[0].area).toBeLessThan(140)
+  })
+
+  it('NÃO fecha uma reentrância larga o bastante — ao contrário da suavização por pontos, não força os dois lados a se tocarem', () => {
+    // Formato em "U": dois braços verticais de 3px de largura, separados por
+    // uma folga de 5px — como a folga entre duas pontas de fita num laço.
+    // Um raio de desfoque pequeno (1px) não deve fechar uma folga tão larga.
+    const mask = makeMask(20, 20, (x, y) => {
+      const leftArm = x >= 2 && x <= 4 && y >= 2 && y <= 16
+      const rightArm = x >= 10 && x <= 12 && y >= 2 && y <= 16
+      const base = x >= 2 && x <= 12 && y >= 14 && y <= 16
+      return leftArm || rightArm || base
+    })
+    const blurred = blurMaskAndRethreshold(mask, 20, 20, 1, 2)
+    // O meio da folga (entre os dois braços, longe da base) continua vazio.
+    expect(blurred[8 * 20 + 7]).toBe(0)
   })
 })
 

@@ -205,6 +205,69 @@ export function traceBoundary(mask: Uint8Array, width: number, height: number, s
 }
 
 /**
+ * Média numa janela (2r+1)×(2r+1) ao redor de cada pixel, calculada por soma
+ * de prefixos separável (horizontal, depois vertical) — custo O(largura×
+ * altura) por passada, independente do raio.
+ */
+function boxBlur(mask: Uint8Array, width: number, height: number, radiusPx: number): Float32Array {
+  const r = Math.max(1, Math.round(radiusPx))
+  const horizontal = new Float32Array(width * height)
+  const rowPrefix = new Float32Array(width + 1)
+  for (let y = 0; y < height; y++) {
+    const rowOffset = y * width
+    rowPrefix[0] = 0
+    for (let x = 0; x < width; x++) rowPrefix[x + 1] = rowPrefix[x] + mask[rowOffset + x]
+    for (let x = 0; x < width; x++) {
+      const lo = Math.max(0, x - r)
+      const hi = Math.min(width - 1, x + r)
+      horizontal[rowOffset + x] = (rowPrefix[hi + 1] - rowPrefix[lo]) / (hi - lo + 1)
+    }
+  }
+  const out = new Float32Array(width * height)
+  const colPrefix = new Float32Array(height + 1)
+  for (let x = 0; x < width; x++) {
+    colPrefix[0] = 0
+    for (let y = 0; y < height; y++) colPrefix[y + 1] = colPrefix[y] + horizontal[y * width + x]
+    for (let y = 0; y < height; y++) {
+      const lo = Math.max(0, y - r)
+      const hi = Math.min(height - 1, y + r)
+      out[y * width + x] = (colPrefix[hi + 1] - colPrefix[lo]) / (hi - lo + 1)
+    }
+  }
+  return out
+}
+
+/**
+ * Suaviza a máscara binária borrando-a (média numa janela) e rebinarizando
+ * pelo valor médio (>= 0.5 vira 1) — um "filtro de maioria" morfológico,
+ * repetido `passes` vezes. É o método padrão para tirar o serrilhado em
+ * escada de um contorno traçado a partir de um bitmap (equivalente a
+ * suavizar a borda ANTES de binarizar, como um anti-aliasing).
+ *
+ * Ao contrário de suavizar as COORDENADAS de um polígono já traçado (ver
+ * `smoothPolygon` abaixo), isto nunca pode criar auto-interseção: o
+ * resultado continua sendo uma máscara binária válida — e o rastreamento de
+ * contorno (Moore-Neighbor) sobre uma máscara válida não cruza a si mesmo,
+ * exceto nos istmos de 1px que `closeMaskByRadius` já trata. Por isso é a
+ * forma preferida de suavizar no pipeline real (ver `cutContour.ts`): uma
+ * reentrância estreita (o nó de um laço, a folga entre duas pontas de fita)
+ * pode ficar levemente mais funda ou mais rasa, mas os dois lados da
+ * reentrância nunca são "puxados" um sobre o outro como aconteceria
+ * suavizando pontos do polígono diretamente.
+ */
+export function blurMaskAndRethreshold(mask: Uint8Array, width: number, height: number, radiusPx: number, passes: number): Uint8Array {
+  if (radiusPx <= 0 || passes <= 0) return mask.slice()
+  let current = mask
+  for (let pass = 0; pass < passes; pass++) {
+    const blurred = boxBlur(current, width, height, radiusPx)
+    const next = new Uint8Array(width * height)
+    for (let i = 0; i < next.length; i++) next[i] = blurred[i] >= 0.5 ? 1 : 0
+    current = next
+  }
+  return current
+}
+
+/**
  * Suaviza o contorno BRUTO (nível de pixel, um ponto por passo do
  * rastreamento) com média móvel circular — elimina a textura em "escada"
  * característica de traçar uma máscara binária em bordas diagonais/curvas
@@ -216,6 +279,15 @@ export function traceBoundary(mask: Uint8Array, width: number, height: number, s
  * resolução de trabalho) preserva cantos reais da arte (que sobrevivem como
  * um arredondamento de poucos décimos de mm, imperceptível no corte) mas
  * apaga o ruído de 1px.
+ *
+ * CUIDADO — ao contrário de `blurMaskAndRethreshold` acima, isto move as
+ * COORDENADAS do contorno já traçado, o que pode criar auto-interseção numa
+ * reentrância estreita (ex: o nó de um laço, a folga entre duas pontas de
+ * fita): a suavização puxa os dois lados da reentrância um em direção ao
+ * outro e, se ela for mais estreita que ~2×`windowRadius`, eles se cruzam.
+ * Por isso o pipeline real (`cutContour.ts`) usa `blurMaskAndRethreshold`
+ * para esse fim; esta função fica disponível para outros usos mas não deve
+ * ser o suavizador padrão de uma faca de corte.
  */
 export function smoothPolygon(points: Point[], windowRadius: number, passes: number): Point[] {
   if (points.length < 5 || windowRadius <= 0 || passes <= 0) return points
@@ -280,19 +352,30 @@ export interface TraceContoursOptions {
   minAreaPx?: number
   /** Raio (em px da máscara de trabalho) do fechamento morfológico aplicado antes de traçar — fecha pontes/reentrâncias de 1px que causam auto-interseção do contorno (ver `closeMaskByRadius`). 0 (padrão) desativa, mantendo o comportamento anterior. */
   closingRadiusPx?: number
-  /** Janela (raio, em pontos) da suavização por média móvel aplicada ao contorno bruto antes da simplificação (ver `smoothPolygon`). 0 (padrão) desativa. */
+  /** Raio (em px da máscara de trabalho) do desfoque aplicado à máscara, antes de qualquer outra etapa, para tirar o serrilhado em escada sem risco de auto-interseção (ver `blurMaskAndRethreshold`). 0 (padrão) desativa. Preferir isto a `smoothingWindow`/`smoothingPasses` abaixo. */
+  blurRadiusPx?: number
+  /** Quantas passadas do desfoque acima aplicar. 0 (padrão) desativa. */
+  blurPasses?: number
+  /** Janela (raio, em pontos) da suavização por média móvel aplicada ao contorno bruto antes da simplificação (ver `smoothPolygon`). 0 (padrão) desativa. Pode causar auto-interseção em reentrâncias estreitas — preferir `blurRadiusPx` acima. */
   smoothingWindow?: number
   /** Quantas passadas da suavização acima aplicar. 0 (padrão) desativa — sem suavização, igual ao comportamento anterior. */
   smoothingPasses?: number
 }
 
-/** Pipeline completo: dilata (opcional) → fecha pontes finas (opcional) → encontra componentes → traça → suaviza (opcional) → simplifica. */
+/** Pipeline completo: desfoca (opcional) → dilata (opcional) → fecha pontes finas (opcional) → encontra componentes → traça → suaviza pontos (opcional, não recomendado) → simplifica. */
 export function traceMaskContours(mask: Uint8Array, width: number, height: number, opts: TraceContoursOptions = {}): Point[][] {
+  // Desfoca e rebinariza ANTES de qualquer outra etapa — tira o serrilhado
+  // em escada da borda sem mexer em coordenadas (não pode criar
+  // auto-interseção, ver `blurMaskAndRethreshold`).
+  const blurred = opts.blurRadiusPx && opts.blurRadiusPx > 0 && opts.blurPasses && opts.blurPasses > 0
+    ? blurMaskAndRethreshold(mask, width, height, opts.blurRadiusPx, opts.blurPasses)
+    : mask
+
   // Raio euclidiano (via transformada de distância), não "iterações" em xadrez:
   // mais arredondado e com custo independente do tamanho do raio.
   const dilated = opts.dilateIterations && opts.dilateIterations > 0
-    ? dilateMaskByRadius(mask, width, height, opts.dilateIterations)
-    : mask
+    ? dilateMaskByRadius(blurred, width, height, opts.dilateIterations)
+    : blurred
 
   // Fecha pontes/reentrâncias de 1px ANTES de traçar — sem isso, um "istmo"
   // fino na própria arte faz o Moore-Neighbor tracing se tocar a si mesmo,
