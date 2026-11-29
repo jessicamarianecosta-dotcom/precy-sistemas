@@ -16,7 +16,7 @@ import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import {
   Receipt, ExternalLink, CheckCircle2, AlertTriangle, Loader2, Unplug, FileText, Download,
-  Search, X, FilePlus2, ClipboardList,
+  Search, X, FilePlus2, ClipboardList, RefreshCw,
 } from 'lucide-react'
 
 interface BlingConnection {
@@ -144,6 +144,47 @@ export default function NotasFiscaisPage() {
   const isConnected = connection?.status === 'connected'
   const invoices = invoicesData?.invoices ?? []
 
+  // Notas que valem a pena reconsultar no Bling: qualquer uma que já tenha
+  // sido enviada (tem bling_invoice_id) e cujo status ainda não seja
+  // definitivamente terminal. 'autorizada' entra aqui de propósito — uma
+  // nota autorizada pode ter sido cancelada manualmente no Bling depois,
+  // e é exatamente esse desencontro que esse botão corrige em lote.
+  const invoicesToSync = useMemo(
+    () => invoices.filter(inv => (inv as any).bling_invoice_id && !['rejeitada', 'cancelada'].includes(inv.status)),
+    [invoices],
+  )
+
+  const syncMutation = useMutation({
+    mutationFn: async () => {
+      let changed = 0
+      const concurrency = 3
+      const queue = [...invoicesToSync]
+      async function worker() {
+        while (queue.length > 0) {
+          const inv = queue.shift()
+          if (!inv) break
+          try {
+            const res = await fetch(`/api/notas-fiscais/${inv.id}`)
+            if (!res.ok) continue
+            const body = await res.json()
+            if (body?.invoice && body.invoice.status !== inv.status) changed += 1
+          } catch {
+            // uma falha individual não deve travar as demais
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: concurrency }, () => worker()))
+      return { changed, total: invoicesToSync.length }
+    },
+    onSuccess: ({ changed, total }) => {
+      queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
+      toast('success', changed > 0
+        ? `Status sincronizado: ${changed} de ${total} nota(s) atualizada(s).`
+        : `Status sincronizado: nenhuma mudança em ${total} nota(s) verificada(s).`)
+    },
+    onError: () => toast('error', 'Falha ao sincronizar com o Bling'),
+  })
+
   const filteredInvoices = useMemo(() => {
     return invoices.filter(inv => {
       if (statusFilter && inv.status !== statusFilter) return false
@@ -266,6 +307,18 @@ export default function NotasFiscaisPage() {
                 <option key={s} value={s}>{STATUS_META[s]?.label ?? s}</option>
               ))}
             </select>
+            {isConnected && invoicesToSync.length > 0 && (
+              <button
+                type="button"
+                onClick={() => syncMutation.mutate()}
+                disabled={syncMutation.isPending}
+                className="btn-secondary flex items-center gap-1.5 text-xs flex-shrink-0"
+                title="Reconsulta o status de cada nota não-finalizada direto no Bling — corrige notas que foram canceladas lá fora do Precy"
+              >
+                {syncMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                Sincronizar com o Bling
+              </button>
+            )}
           </div>
         )}
 

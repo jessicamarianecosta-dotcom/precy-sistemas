@@ -20,6 +20,14 @@ import { consultarNfeNoBling, SITUACAO_NFE_LABELS, BlingApiError } from '@/lib/n
  * Sem webhook confirmado do lado do Bling nesta versão: o "tempo real"
  * do status é por esse polling manual (clique de atualizar na tela),
  * não automático.
+ *
+ * IMPORTANTE: só `rejeitada` e `cancelada` são estados realmente
+ * terminais. Uma nota `autorizada` no Bling ainda pode ser cancelada
+ * depois (inclusive manualmente, direto na tela do Bling, fora do
+ * Precy) — então `autorizada` NÃO entra na lista de estados finais,
+ * senão o Precy nunca mais consulta o Bling de novo pra essa nota e
+ * fica exibindo "Autorizada" pra sempre mesmo depois de cancelada do
+ * lado de lá.
  */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireNotasFiscaisAccess()
@@ -36,7 +44,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!invoice) return NextResponse.json({ error: 'Nota fiscal não encontrada' }, { status: 404 })
 
-  const isFinalState = ['autorizada', 'rejeitada', 'cancelada'].includes(invoice.status)
+  const isFinalState = ['rejeitada', 'cancelada'].includes(invoice.status)
   if (!invoice.bling_invoice_id || isFinalState) {
     return NextResponse.json({ invoice })
   }
