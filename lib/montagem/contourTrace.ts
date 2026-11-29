@@ -75,6 +75,26 @@ export function dilateMaskByRadius(mask: Uint8Array, width: number, height: numb
   return out
 }
 
+/**
+ * Como `dilateMaskByRadius`, mas devolve uma cobertura contínua (0..1) por
+ * pixel em vez de uma máscara binária — a ponta externa do anel transiciona
+ * suavemente de opaco a transparente num intervalo de `featherPx` ao redor
+ * do raio, em vez do corte binário duro que produz um serrilhado em escada
+ * visível (usado por `addBorder.ts` pra desenhar a borda com uma borda
+ * externa lisa/antisserrilhada, igual à da arte original).
+ */
+export function dilateMaskByRadiusAA(mask: Uint8Array, width: number, height: number, radiusPx: number, featherPx = 1): Float32Array {
+  const dist = distanceTransform(mask, width, height)
+  const out = new Float32Array(mask.length)
+  for (let p = 0; p < out.length; p++) {
+    const d = dist[p]
+    if (d <= radiusPx - featherPx) out[p] = 1
+    else if (d >= radiusPx + featherPx) out[p] = 0
+    else out[p] = 1 - (d - (radiusPx - featherPx)) / (2 * featherPx)
+  }
+  return out
+}
+
 /** Encolhe a região de frente (1) em `radiusPx` — usado pra limpar uma franja fina residual na borda de um recorte. */
 export function erodeMaskByRadius(mask: Uint8Array, width: number, height: number, radiusPx: number): Uint8Array {
   if (radiusPx <= 0) return mask.slice()

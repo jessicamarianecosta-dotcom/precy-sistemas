@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blurMaskAndRethreshold, closeMaskByRadius, dilateMask, dilateMaskByRadius, erodeMaskByRadius, findConnectedComponents, polygonArea, simplifyPolygon, smoothPolygon, traceBoundary, traceMaskContours } from './contourTrace'
+import { blurMaskAndRethreshold, closeMaskByRadius, dilateMask, dilateMaskByRadius, dilateMaskByRadiusAA, erodeMaskByRadius, findConnectedComponents, polygonArea, simplifyPolygon, smoothPolygon, traceBoundary, traceMaskContours } from './contourTrace'
 
 function makeMask(width: number, height: number, fill: (x: number, y: number) => boolean): Uint8Array {
   const mask = new Uint8Array(width * height)
@@ -48,6 +48,33 @@ describe('dilateMaskByRadius', () => {
 
     const bigRadius = dilateMaskByRadius(mask, 30, 30, 3)
     expect(findConnectedComponents(bigRadius, 30, 30)).toHaveLength(1)
+  })
+})
+
+describe('dilateMaskByRadiusAA', () => {
+  it('cobertura 1 bem dentro do raio e 0 bem fora dele', () => {
+    const mask = makeMask(41, 41, (x, y) => x === 20 && y === 20)
+    const coverage = dilateMaskByRadiusAA(mask, 41, 41, 10, 1)
+    expect(coverage[20 * 41 + 25]).toBe(1) // distância 5, bem dentro de raio 10
+    expect(coverage[20 * 41 + 35]).toBe(0) // distância 15, bem fora
+  })
+
+  it('transiciona suavemente (não em degrau binário) na borda externa do anel', () => {
+    const mask = makeMask(41, 41, (x, y) => x === 20 && y === 20)
+    const coverage = dilateMaskByRadiusAA(mask, 41, 41, 10, 1)
+    // Ao longo da borda externa (distância ~9 a ~11 do centro), a cobertura
+    // deve variar estritamente entre 0 e 1 em vez de saltar direto 1→0 —
+    // é essa faixa de transição que evita o serrilhado em escada na borda
+    // desenhada (addBorder.ts).
+    const values = [8, 9, 10, 11, 12].map((dx) => coverage[20 * 41 + (20 + dx)])
+    expect(values.some((v) => v > 0 && v < 1)).toBe(true)
+    for (let i = 1; i < values.length; i++) expect(values[i]).toBeLessThanOrEqual(values[i - 1] + 1e-9)
+  })
+
+  it('raio 0 ainda produz uma cobertura válida (sem exceções, sem NaN)', () => {
+    const mask = makeMask(10, 10, (x, y) => x === 5 && y === 5)
+    const coverage = dilateMaskByRadiusAA(mask, 10, 10, 0, 1)
+    expect(coverage.some((v) => Number.isNaN(v))).toBe(false)
   })
 })
 

@@ -8,7 +8,7 @@
  */
 
 import { MontagemImportError } from './fileImport'
-import { dilateMaskByRadius } from './contourTrace'
+import { blurMaskAndRethreshold, closeMaskByRadius, dilateMaskByRadiusAA } from './contourTrace'
 import type { ImportedArt } from './types'
 
 /** Maior lado de trabalho (px) — processa nessa resolução e devolve nela mesma; alta o bastante para manter boa densidade de impressão. */
@@ -56,7 +56,15 @@ export async function addBorderToArt(baseArt: ImportedArt, opts: AddBorderOption
 
   const mmPerPx = baseArt.widthMm / baseW
   const borderPx = Math.max(1, opts.widthMm / mmPerPx)
-  const paddingPx = Math.ceil(borderPx) + 2
+  // Proporcional ao raio da própria borda (não ao tamanho da imagem): numa
+  // borda fina isso suaviza só o serrilhado de pixel, mas numa borda grossa
+  // (a distância normal de uma borda-sangria) também arredonda as pontas e
+  // reentrâncias mais estreitas da silhueta (pontas de fita, vinco de um
+  // laço) em vez de copiá-las 1:1 — sem isso a borda sai visivelmente mais
+  // "espinhenta"/áspera que a arte original, mesmo já sem o degrau em
+  // escada (ver `dilateMaskByRadiusAA` abaixo).
+  const smoothRadiusPx = Math.max(1, borderPx * 0.35)
+  const paddingPx = Math.ceil(borderPx + smoothRadiusPx) + 4
 
   const paddedW = baseW + paddingPx * 2
   const paddedH = baseH + paddingPx * 2
@@ -74,14 +82,28 @@ export async function addBorderToArt(baseArt: ImportedArt, opts: AddBorderOption
   const mask = new Uint8Array(paddedW * paddedH)
   for (let p = 0; p < mask.length; p++) mask[p] = data[p * 4 + 3] >= ALPHA_THRESHOLD ? 1 : 0
 
-  const dilated = dilateMaskByRadius(mask, paddedW, paddedH, borderPx)
+  // Suaviza a silhueta (mesma técnica usada na linha de corte, em
+  // contourTrace.ts) antes de dilatar — sem isso, o anel da borda copia
+  // cada serrilhado de pixel da arte original (pontas de fita, serrilhado
+  // de antialiasing) e sai visivelmente mais "áspero" que a própria arte.
+  const smoothedMask = blurMaskAndRethreshold(
+    closeMaskByRadius(mask, paddedW, paddedH, smoothRadiusPx),
+    paddedW, paddedH, smoothRadiusPx, 2,
+  )
+  // Cobertura contínua (0..1) em vez de um corte binário — a ponta externa
+  // do anel ganha uma transição suave de ~1px em vez do degrau em escada
+  // que uma máscara 0/255 sempre produz, mesmo sobre uma silhueta já lisa.
+  const coverage = dilateMaskByRadiusAA(smoothedMask, paddedW, paddedH, borderPx, 1)
   const { r, g, b } = hexToRgb(opts.color)
 
   for (let p = 0; p < mask.length; p++) {
-    if (dilated[p] === 1 && mask[p] === 0) {
-      const i = p * 4
-      data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255
-    }
+    // Nunca sobrescreve um pixel real da arte (máscara ORIGINAL, não a
+    // suavizada) — a suavização só decide até onde o anel novo se estende.
+    if (mask[p] === 1) continue
+    const cov = coverage[p]
+    if (cov <= 0) continue
+    const i = p * 4
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = Math.round(cov * 255)
   }
   ctx.putImageData(imageData, 0, 0)
 
