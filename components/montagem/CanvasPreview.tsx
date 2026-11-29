@@ -22,6 +22,14 @@ function drawCheckerboard(ctx: CanvasRenderingContext2D, x: number, y: number, w
 export function CanvasPreview() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
+  // Cache do bitmap já decodificado da arte, pra não decodificar de novo a
+  // cada re-render (zoom, margens, espaçamento, marcas de corte etc. mudam
+  // bem mais vezes do que a arte em si — decodificar um PNG grande, já
+  // melhorado/upscalado, a cada tecla digitada é o que trava a interface).
+  // `loadId` descarta um onload que chegue atrasado depois que a arte já
+  // mudou de novo nesse meio tempo (evita desenhar uma imagem antiga).
+  const imageCacheRef = useRef<{ src: string; img: HTMLImageElement } | null>(null)
+  const loadIdRef = useRef(0)
   const art = useMontagemStore((s) => s.art)
   const mode = useMontagemStore((s) => s.mode)
   const bobina = useMontagemStore((s) => s.bobina)
@@ -105,8 +113,8 @@ export function CanvasPreview() {
 
     if (result?.fits && art) {
       const tiles = computeTilePositions(result, margins.left, margins.top, spacing.x, spacing.y)
-      const img = new Image()
-      img.onload = () => {
+
+      const drawTiles = (img: HTMLImageElement) => {
         for (const t of tiles) {
           const tx = t.xMm * pxPerMm, ty = t.yMm * pxPerMm, tw = t.widthMm * pxPerMm, th = t.heightMm * pxPerMm
           if (art.hasAlpha) drawCheckerboard(ctx, tx, ty, tw, th)
@@ -141,7 +149,25 @@ export function CanvasPreview() {
           }
         }
       }
-      img.src = art.dataUrl
+
+      const cached = imageCacheRef.current
+      if (cached && cached.src === art.dataUrl) {
+        // Mesma arte de antes (só zoom/margens/espaçamento/marcas mudaram)
+        // — reusa o bitmap já decodificado, desenha de novo na hora.
+        drawTiles(cached.img)
+      } else {
+        const myLoadId = ++loadIdRef.current
+        const img = new Image()
+        img.onload = () => {
+          // Descarta se, enquanto este PNG carregava, a arte já mudou de
+          // novo (ex: trocou rapidamente de arquivo, ou ligou/desligou a
+          // remoção de fundo) — evita desenhar um bitmap desatualizado.
+          if (loadIdRef.current !== myLoadId) return
+          imageCacheRef.current = { src: art.dataUrl, img }
+          drawTiles(img)
+        }
+        img.src = art.dataUrl
+      }
     }
   }, [art, mode, bobina, folha, cropMarks, cutContour, zoom, comparison, margins, spacing])
 

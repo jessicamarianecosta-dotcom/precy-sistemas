@@ -86,6 +86,20 @@ export function erodeMaskByRadius(mask: Uint8Array, width: number, height: numbe
   return out
 }
 
+/**
+ * Fechamento morfológico (dilata e depois erode pelo mesmo raio) — preenche
+ * "pontes" de 1px e reentrâncias finas que fazem o Moore-Neighbor tracing se
+ * tocar a si mesmo (o contorno passa duas vezes pelo mesmo pixel), o que
+ * aparece visualmente como uma linha atravessando a própria imagem. Como
+ * dilata e depois erode pelo MESMO raio, a silhueta final fica
+ * aproximadamente do mesmo tamanho da original (não "cresce" a peça).
+ */
+export function closeMaskByRadius(mask: Uint8Array, width: number, height: number, radiusPx: number): Uint8Array {
+  if (radiusPx <= 0) return mask.slice()
+  const dilated = dilateMaskByRadius(mask, width, height, radiusPx)
+  return erodeMaskByRadius(dilated, width, height, radiusPx)
+}
+
 /** Dilatação morfológica binária (8-conectada), `iterations` vezes — crescimento em "xadrez", não arredondado. Mantida para o pipeline de contorno em pequena escala; para raios maiores, prefira `dilateMaskByRadius`. */
 export function dilateMask(mask: Uint8Array, width: number, height: number, iterations: number): Uint8Array {
   let current = mask
@@ -190,6 +204,40 @@ export function traceBoundary(mask: Uint8Array, width: number, height: number, s
   return boundary
 }
 
+/**
+ * Suaviza o contorno BRUTO (nível de pixel, um ponto por passo do
+ * rastreamento) com média móvel circular — elimina a textura em "escada"
+ * característica de traçar uma máscara binária em bordas diagonais/curvas
+ * (a simplificação Douglas-Peucker sozinha não resolve isso: cada degrau do
+ * zigue-zague já fica fora da tolerância `epsilon` na direção perpendicular,
+ * então ela mantém os pontos em vez de alisar o traço). Deve ser aplicada
+ * ANTES da simplificação, sobre o contorno bruto — suavizar depois de já
+ * reduzido a poucos pontos não tem o que alisar. Uma janela pequena (1-3px na
+ * resolução de trabalho) preserva cantos reais da arte (que sobrevivem como
+ * um arredondamento de poucos décimos de mm, imperceptível no corte) mas
+ * apaga o ruído de 1px.
+ */
+export function smoothPolygon(points: Point[], windowRadius: number, passes: number): Point[] {
+  if (points.length < 5 || windowRadius <= 0 || passes <= 0) return points
+  let current = points
+  const n = current.length
+  for (let pass = 0; pass < passes; pass++) {
+    const next: Point[] = new Array(n)
+    for (let i = 0; i < n; i++) {
+      let sx = 0, sy = 0, count = 0
+      for (let k = -windowRadius; k <= windowRadius; k++) {
+        const idx = ((i + k) % n + n) % n
+        sx += current[idx].x
+        sy += current[idx].y
+        count++
+      }
+      next[i] = { x: sx / count, y: sy / count }
+    }
+    current = next
+  }
+  return current
+}
+
 /** Simplificação Douglas-Peucker — reduz pontos redundantes num segmento quase reto. */
 export function simplifyPolygon(points: Point[], epsilon: number): Point[] {
   if (points.length < 3 || epsilon <= 0) return points
@@ -230,9 +278,15 @@ export interface TraceContoursOptions {
   simplifyEpsilon?: number
   /** Componentes com área (em px²) menor que isso são descartados como ruído. */
   minAreaPx?: number
+  /** Raio (em px da máscara de trabalho) do fechamento morfológico aplicado antes de traçar — fecha pontes/reentrâncias de 1px que causam auto-interseção do contorno (ver `closeMaskByRadius`). 0 (padrão) desativa, mantendo o comportamento anterior. */
+  closingRadiusPx?: number
+  /** Janela (raio, em pontos) da suavização por média móvel aplicada ao contorno bruto antes da simplificação (ver `smoothPolygon`). 0 (padrão) desativa. */
+  smoothingWindow?: number
+  /** Quantas passadas da suavização acima aplicar. 0 (padrão) desativa — sem suavização, igual ao comportamento anterior. */
+  smoothingPasses?: number
 }
 
-/** Pipeline completo: dilata (opcional) → encontra componentes → traça → simplifica. */
+/** Pipeline completo: dilata (opcional) → fecha pontes finas (opcional) → encontra componentes → traça → suaviza (opcional) → simplifica. */
 export function traceMaskContours(mask: Uint8Array, width: number, height: number, opts: TraceContoursOptions = {}): Point[][] {
   // Raio euclidiano (via transformada de distância), não "iterações" em xadrez:
   // mais arredondado e com custo independente do tamanho do raio.
@@ -240,16 +294,26 @@ export function traceMaskContours(mask: Uint8Array, width: number, height: numbe
     ? dilateMaskByRadius(mask, width, height, opts.dilateIterations)
     : mask
 
-  const components = findConnectedComponents(dilated, width, height)
+  // Fecha pontes/reentrâncias de 1px ANTES de traçar — sem isso, um "istmo"
+  // fino na própria arte faz o Moore-Neighbor tracing se tocar a si mesmo,
+  // o que aparece como uma linha cruzando a imagem.
+  const closed = opts.closingRadiusPx && opts.closingRadiusPx > 0
+    ? closeMaskByRadius(dilated, width, height, opts.closingRadiusPx)
+    : dilated
+
+  const components = findConnectedComponents(closed, width, height)
   const minArea = opts.minAreaPx ?? 4
   const epsilon = opts.simplifyEpsilon ?? 1
+  const smoothingWindow = opts.smoothingWindow ?? 0
+  const smoothingPasses = opts.smoothingPasses ?? 0
 
   const contours: Point[][] = []
   for (const c of components) {
     if (c.area < minArea) continue
-    const raw = traceBoundary(dilated, width, height, c.startX, c.startY)
+    const raw = traceBoundary(closed, width, height, c.startX, c.startY)
     if (raw.length < 3) continue
-    contours.push(simplifyPolygon(raw, epsilon))
+    const smoothed = smoothingPasses > 0 ? smoothPolygon(raw, smoothingWindow, smoothingPasses) : raw
+    contours.push(simplifyPolygon(smoothed, epsilon))
   }
   return contours
 }

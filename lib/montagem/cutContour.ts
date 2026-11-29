@@ -43,32 +43,56 @@ export async function generateCutContourForArt(art: ImportedArt, offsetMm: numbe
   const width = Math.max(1, Math.round(img.naturalWidth * scale))
   const height = Math.max(1, Math.round(img.naturalHeight * scale))
 
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new MontagemImportError('Canvas não suportado neste navegador.')
-  ctx.drawImage(img, 0, 0, width, height)
-
-  const { data } = ctx.getImageData(0, 0, width, height)
-  const mask = new Uint8Array(width * height)
-  for (let p = 0; p < width * height; p++) {
-    mask[p] = data[p * 4 + 3] >= ALPHA_THRESHOLD ? 1 : 0
-  }
-
-  // width e height vêm da MESMA escala a partir da imagem original, então
-  // 1px de trabalho vale o mesmo tanto de mm nos dois eixos.
+  // mmPerPx depende só da escala da imagem original (não do padding abaixo),
+  // então pode ser calculado antes de montar o canvas de trabalho.
   const mmPerPx = art.widthMm / width
   const offsetPx = offsetMm / mmPerPx
 
+  // A arte quase sempre já vem "colada" nas próprias bordas do canvas (ex:
+  // depois de "Recortar fundo"). Sem espaço extra ao redor, uma dilatação
+  // (offset positivo) não tem pra onde crescer nas bordas do canvas — o
+  // array não se estende além de width×height — e a faca sai cortada
+  // exatamente no limite da imagem em vez de ficar `offsetMm` além dela
+  // (corte indevido / distância não-uniforme). O fechamento morfológico
+  // (abaixo) também precisa de uma margem própria pra não "vazar" pra fora.
+  // Por isso o canvas de trabalho é maior que a imagem (`paddingPx` de
+  // moldura transparente em volta) sempre que há dilatação ou fechamento a
+  // aplicar, e o resultado final é recolocado na origem da arte subtraindo
+  // esse padding.
+  const closingRadiusPx = Math.max(1, width / 700)
+  const paddingPx = Math.ceil(Math.max(0, offsetPx) + closingRadiusPx) + 2
+
+  const canvas = document.createElement('canvas')
+  canvas.width = width + paddingPx * 2
+  canvas.height = height + paddingPx * 2
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new MontagemImportError('Canvas não suportado neste navegador.')
+  ctx.drawImage(img, paddingPx, paddingPx, width, height)
+
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const mask = new Uint8Array(canvas.width * canvas.height)
+  for (let p = 0; p < mask.length; p++) {
+    mask[p] = data[p * 4 + 3] >= ALPHA_THRESHOLD ? 1 : 0
+  }
+
   // offsetMm negativo (faca mais perto da arte do que a borda já aplicada,
   // ex: borda-sangria) — encolhe a máscara de volta em vez de crescer.
-  const workingMask = offsetPx < 0 ? erodeMaskByRadius(mask, width, height, -offsetPx) : mask
+  const workingMask = offsetPx < 0
+    ? erodeMaskByRadius(mask, canvas.width, canvas.height, -offsetPx)
+    : mask
 
-  const contoursPx = traceMaskContours(workingMask, width, height, {
+  const contoursPx = traceMaskContours(workingMask, canvas.width, canvas.height, {
     // Raio euclidiano exato (não arredonda pra inteiro) — a transformada de
     // distância aceita qualquer valor sem custo extra.
     dilateIterations: Math.max(0, offsetPx),
+    // Fecha pontes/reentrâncias finas (ex: pernas de uma letra bem próximas)
+    // antes de traçar, evitando que o contorno se auto-intersecte.
+    closingRadiusPx,
+    // Suaviza o traçado bruto pra eliminar o serrilhado ("escada") de
+    // traçar pixels em bordas diagonais/curvas, sem perder pontas finas
+    // (a janela é pequena e local, não arredonda cantos de verdade).
+    smoothingWindow: 2,
+    smoothingPasses: 2,
     // Epsilon pequeno o bastante pra manter pontas finas (ex: raios, pontas
     // de letras) em vez de arredondá-las na simplificação.
     simplifyEpsilon: Math.max(0.35, width / 1000),
@@ -79,5 +103,10 @@ export async function generateCutContourForArt(art: ImportedArt, offsetMm: numbe
     throw new MontagemImportError('Não foi possível detectar o contorno da arte — verifique se a remoção de fundo ficou correta.')
   }
 
-  return contoursPx.map((poly) => poly.map((p) => ({ x: p.x * mmPerPx, y: p.y * mmPerPx })))
+  // Remove o padding de volta — (0,0) continua sendo o canto superior-
+  // esquerdo da arte original, como o restante do sistema espera.
+  return contoursPx.map((poly) => poly.map((p) => ({
+    x: (p.x - paddingPx) * mmPerPx,
+    y: (p.y - paddingPx) * mmPerPx,
+  })))
 }

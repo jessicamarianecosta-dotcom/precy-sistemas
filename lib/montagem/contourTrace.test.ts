@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dilateMask, dilateMaskByRadius, erodeMaskByRadius, findConnectedComponents, polygonArea, simplifyPolygon, traceBoundary, traceMaskContours } from './contourTrace'
+import { closeMaskByRadius, dilateMask, dilateMaskByRadius, erodeMaskByRadius, findConnectedComponents, polygonArea, simplifyPolygon, smoothPolygon, traceBoundary, traceMaskContours } from './contourTrace'
 
 function makeMask(width: number, height: number, fill: (x: number, y: number) => boolean): Uint8Array {
   const mask = new Uint8Array(width * height)
@@ -63,6 +63,69 @@ describe('erodeMaskByRadius', () => {
     const eroded = erodeMaskByRadius(mask, 20, 20, 2)
     expect(eroded[9 * 20 + 9]).toBe(1) // centro continua de frente
     expect(eroded[5 * 20 + 5]).toBe(0) // canto da borda original é removido
+  })
+})
+
+describe('closeMaskByRadius', () => {
+  it('raio 0 não altera a máscara', () => {
+    const mask = makeMask(20, 20, (x, y) => x >= 5 && x <= 14 && y >= 5 && y <= 14)
+    const closed = closeMaskByRadius(mask, 20, 20, 0)
+    expect(Array.from(closed)).toEqual(Array.from(mask))
+  })
+
+  it('fecha uma ponte de 1px entre dois blocos, unindo-os num único componente', () => {
+    // Dois blocos 5x5 ligados só por uma "cintura" de 1px de largura — o
+    // tipo de forma que faz o Moore-Neighbor tracing se tocar a si mesmo.
+    const mask = makeMask(30, 15, (x, y) => {
+      const left = x >= 2 && x <= 6 && y >= 2 && y <= 6
+      const right = x >= 8 && x <= 12 && y >= 2 && y <= 6
+      const waist = x === 7 && y === 4
+      return left || right || waist
+    })
+    // A "cintura" de 1px já une os dois blocos num só componente (4-conexo),
+    // mas o traçado de contorno ao redor dela tende a se auto-tocar; depois
+    // do fechamento a área ao redor da cintura fica sólida, sem esse istmo.
+    const closed = closeMaskByRadius(mask, 30, 15, 2)
+    expect(closed[4 * 30 + 7]).toBe(1)
+    // A região logo acima/abaixo da cintura, antes vazia, fecha também.
+    expect(closed[3 * 30 + 7]).toBe(1)
+  })
+
+  it('não altera visivelmente o tamanho de uma forma já sólida (sem pontes a fechar)', () => {
+    const mask = makeMask(20, 20, (x, y) => x >= 5 && x <= 14 && y >= 5 && y <= 14)
+    const closed = closeMaskByRadius(mask, 20, 20, 2)
+    const components = findConnectedComponents(closed, 20, 20)
+    expect(components).toHaveLength(1)
+    // A distância usada é uma aproximação (chamfer), não Euclidiana exata,
+    // então o fechamento não é perfeitamente idempotente — mas não deve
+    // "inflar" a forma como uma dilatação pura faria (que cresceria bem mais).
+    expect(components[0].area).toBeLessThan(170)
+  })
+})
+
+describe('smoothPolygon', () => {
+  it('sem passes, devolve os pontos inalterados', () => {
+    const points = [{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 2, y: 0 }, { x: 3, y: 2 }, { x: 4, y: 0 }]
+    expect(smoothPolygon(points, 1, 0)).toEqual(points)
+  })
+
+  it('reduz o zigue-zague (serrilhado) de um contorno em escada', () => {
+    // Zigue-zague de amplitude 1 em torno de y=0 — simula o serrilhado de
+    // traçar pixels numa borda diagonal.
+    const points = Array.from({ length: 20 }, (_, i) => ({ x: i, y: i % 2 === 0 ? 0 : 1 }))
+    const smoothed = smoothPolygon(points, 2, 2)
+    const originalSpread = Math.max(...points.map((p) => p.y)) - Math.min(...points.map((p) => p.y))
+    const smoothedSpread = Math.max(...smoothed.map((p) => p.y)) - Math.min(...smoothed.map((p) => p.y))
+    expect(smoothedSpread).toBeLessThan(originalSpread)
+  })
+
+  it('preserva o formato geral de um retângulo (não desloca o centro nem a escala)', () => {
+    const mask = makeMask(20, 20, (x, y) => x >= 5 && x <= 14 && y >= 5 && y <= 14)
+    const raw = traceBoundary(mask, 20, 20, 5, 5)
+    const smoothed = smoothPolygon(raw, 2, 2)
+    const avg = (pts: typeof raw, key: 'x' | 'y') => pts.reduce((s, p) => s + p[key], 0) / pts.length
+    expect(avg(smoothed, 'x')).toBeCloseTo(avg(raw, 'x'), 0)
+    expect(avg(smoothed, 'y')).toBeCloseTo(avg(raw, 'y'), 0)
   })
 })
 
