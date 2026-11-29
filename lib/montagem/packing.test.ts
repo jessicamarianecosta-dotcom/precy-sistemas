@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bestRollPacking, bestSheetPacking, computeRollPacking, computeSheetPacking, fitCount, packBobina, packFolha, singleItemResult, spaceForCount, tightenRollLength, tightenRollWidth } from './packing'
+import { computeTilePositions } from './layout'
 import type { BobinaConfig, FolhaConfig } from './types'
 
 const NO_MARGIN = { top: 0, right: 0, bottom: 0, left: 0 }
@@ -231,6 +232,48 @@ describe('tightenRollWidth', () => {
     expect(result.fits).toBe(false)
     const tightened = tightenRollWidth(result, 0, 0, 2)
     expect(tightened).toEqual(result)
+  })
+
+  it('encolhe usableWidthMm junto com containerWidthMm (senão a grade fica centralizada com a folga antiga e a última coluna sai da página)', () => {
+    const result = computeRollPacking({
+      rollWidthMm: 1200, itemWidthMm: 40, itemHeightMm: 40,
+      margins: NO_MARGIN, spacing: { x: 2, y: 2 },
+      rollLengthMm: 300, desiredQty: null, rotate: false,
+    })
+    const tightened = tightenRollWidth(result, 0, 0, 2)
+    const gridWidth = spaceForCount(tightened.cols, tightened.itemWidthMm, 2)
+    expect(tightened.usableWidthMm).toBeCloseTo(gridWidth, 5)
+  })
+})
+
+describe('bug real: exportação cortando a última coluna/linha na borda da página (bobina 1215×95mm, regressão)', () => {
+  it('nenhum tile ultrapassa o container depois de tightenRollWidth + tightenRollLength, reproduzindo o PDF real da usuária', () => {
+    // Reproduz o cenário reportado: bobina larga, comprimento informado com
+    // sobra — exatamente o caso em que tightenRollWidth/tightenRollLength
+    // encolhem o container mas (antes da correção) não encolhiam
+    // usableWidthMm/usableHeightMm, fazendo computeTilePositions centralizar
+    // com a folga antiga e empurrar a última coluna/linha para fora da
+    // página exportada.
+    const raw = computeRollPacking({
+      rollWidthMm: 1215, itemWidthMm: 82.6, itemHeightMm: 82.6,
+      margins: NO_MARGIN, spacing: { x: 2, y: 2 },
+      rollLengthMm: 300, desiredQty: null, rotate: false,
+    })
+    expect(raw.fits).toBe(true)
+
+    const tightened = tightenRollWidth(
+      tightenRollLength(raw, 0, 0, 2),
+      0, 0, 2,
+    )
+
+    const tiles = computeTilePositions(tightened, 0, 0, 2, 2)
+    expect(tiles.length).toBe(tightened.cols * tightened.rows)
+    for (const t of tiles) {
+      expect(t.xMm).toBeGreaterThanOrEqual(-1e-6)
+      expect(t.yMm).toBeGreaterThanOrEqual(-1e-6)
+      expect(t.xMm + t.widthMm).toBeLessThanOrEqual(tightened.containerWidthMm + 1e-6)
+      expect(t.yMm + t.heightMm).toBeLessThanOrEqual(tightened.containerHeightMm + 1e-6)
+    }
   })
 })
 

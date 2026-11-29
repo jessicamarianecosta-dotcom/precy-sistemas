@@ -322,6 +322,14 @@ export function tightenRollLength(result: PackingResult, marginTopMm: number, ma
   return {
     ...result,
     containerHeightMm: tightHeight,
+    // Crítico: `usableHeightMm` também precisa encolher para bater com
+    // `gridHeight` — senão `computeTilePositions` centraliza a grade usando
+    // a folga do comprimento ANTIGO (maior, informado), empurrando as
+    // linhas para fora do novo container (já cortado/menor) e a exportação
+    // (PDF/PNG e a faca) sai com as últimas linhas cortadas na borda da
+    // página, mesmo a prévia em tela (que usa o resultado não cortado)
+    // mostrando tudo certo.
+    usableHeightMm: gridHeight,
     totalAreaMm2: totalArea,
     wasteAreaMm2: totalArea - result.usedAreaMm2,
     utilizationPct: totalArea > 0 ? (result.usedAreaMm2 / totalArea) * 100 : 0,
@@ -346,6 +354,12 @@ export function tightenRollWidth(result: PackingResult, marginLeftMm: number, ma
   return {
     ...result,
     containerWidthMm: tightWidth,
+    // Mesmo motivo de `usableHeightMm` em `tightenRollLength`: sem encolher
+    // `usableWidthMm` junto, `computeTilePositions` centraliza com a folga
+    // da largura ANTIGA (a bobina informada, ex: 120cm) e empurra a última
+    // coluna para fora do container já cortado — a arte, a faca e as marcas
+    // de corte saem cortadas na borda direita da página exportada.
+    usableWidthMm: gridWidth,
     totalAreaMm2: totalArea,
     wasteAreaMm2: totalArea - result.usedAreaMm2,
     utilizationPct: totalArea > 0 ? (result.usedAreaMm2 / totalArea) * 100 : 0,
