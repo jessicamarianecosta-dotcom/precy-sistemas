@@ -108,9 +108,18 @@ function uid() {
 export function NotaFiscalExtrasForm({
   value,
   onChange,
+  hideParcelas = false,
 }: {
   value: NfeExtrasState
   onChange: (next: NfeExtrasState) => void
+  /**
+   * A nota avulsa tem sua própria seção "Pagamento" (NotaFiscalPagamentoForm),
+   * mais completa (forma de pagamento + categoria financeira + conta a
+   * receber no Bling) — esconde o bloco de parcelas simples daqui pra não
+   * duplicar a funcionalidade na mesma tela. Default `false`: a tela de
+   * emissão por pedido continua exatamente como antes, sem nenhuma mudança.
+   */
+  hideParcelas?: boolean
 }) {
   const [open, setOpen] = useState(false)
 
@@ -205,39 +214,41 @@ export function NotaFiscalExtrasForm({
             </div>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs text-text-muted block">Parcelas de pagamento</label>
-              <button type="button" onClick={addParcela} className="btn-secondary text-xs flex items-center gap-1.5">
-                <Plus size={12} /> Adicionar parcela
-              </button>
-            </div>
-            {value.parcelas.length === 0 ? (
-              <p className="text-[11px] text-text-muted">Nenhuma parcela informada — opcional.</p>
-            ) : (
-              <div className="space-y-2">
-                {value.parcelas.map((p, idx) => (
-                  <div key={p.tempId} className="rounded-xl border border-border dark:border-border-dark p-3 grid grid-cols-1 sm:grid-cols-[auto_auto_1fr_auto] gap-2 items-end">
-                    <div className="w-36">
-                      <label className="text-[11px] text-text-muted block mb-1">Vencimento</label>
-                      <input type="date" className="input w-full" value={p.data} onChange={e => updateParcela(p.tempId, { data: e.target.value })} />
-                    </div>
-                    <div className="w-28">
-                      <label className="text-[11px] text-text-muted block mb-1">Valor</label>
-                      <input type="number" min={0} step="0.01" className="input w-full" value={p.valor} onChange={e => updateParcela(p.tempId, { valor: e.target.value })} />
-                    </div>
-                    <div>
-                      <label className="text-[11px] text-text-muted block mb-1">Observação ({idx + 1}ª parcela)</label>
-                      <input type="text" className="input w-full" value={p.observacoes} onChange={e => updateParcela(p.tempId, { observacoes: e.target.value })} />
-                    </div>
-                    <button type="button" onClick={() => removeParcela(p.tempId)} className="p-2 rounded-lg text-text-muted hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-error">
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                ))}
+          {!hideParcelas && (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-xs text-text-muted block">Parcelas de pagamento</label>
+                <button type="button" onClick={addParcela} className="btn-secondary text-xs flex items-center gap-1.5">
+                  <Plus size={12} /> Adicionar parcela
+                </button>
               </div>
-            )}
-          </div>
+              {value.parcelas.length === 0 ? (
+                <p className="text-[11px] text-text-muted">Nenhuma parcela informada — opcional.</p>
+              ) : (
+                <div className="space-y-2">
+                  {value.parcelas.map((p, idx) => (
+                    <div key={p.tempId} className="rounded-xl border border-border dark:border-border-dark p-3 grid grid-cols-1 sm:grid-cols-[auto_auto_1fr_auto] gap-2 items-end">
+                      <div className="w-36">
+                        <label className="text-[11px] text-text-muted block mb-1">Vencimento</label>
+                        <input type="date" className="input w-full" value={p.data} onChange={e => updateParcela(p.tempId, { data: e.target.value })} />
+                      </div>
+                      <div className="w-28">
+                        <label className="text-[11px] text-text-muted block mb-1">Valor</label>
+                        <input type="number" min={0} step="0.01" className="input w-full" value={p.valor} onChange={e => updateParcela(p.tempId, { valor: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-text-muted block mb-1">Observação ({idx + 1}ª parcela)</label>
+                        <input type="text" className="input w-full" value={p.observacoes} onChange={e => updateParcela(p.tempId, { observacoes: e.target.value })} />
+                      </div>
+                      <button type="button" onClick={() => removeParcela(p.tempId)} className="p-2 rounded-lg text-text-muted hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-error">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

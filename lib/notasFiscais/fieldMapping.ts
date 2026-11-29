@@ -119,17 +119,33 @@ function inferContribuinte(_customer: CustomerFiscalData): 9 {
 }
 
 /**
- * Campos opcionais da nota, todos confirmados contra
- * NotasFiscaisDadosPostDTO em developer.bling.com.br (verificado em
- * 2026-11-23 direto no openapi.json da referência oficial — não só na
- * tela do Bling). De propósito NÃO inclui campos que a tela do Bling
- * mostra mas que o schema real não aceita no POST /nfe: série e vendedor
- * (somente leitura — vêm do retorno da API, não são enviáveis), consumidor
- * final e unidade de negócio (existem só nos DTOs de Pedido de
- * Venda/Orçamento, não no da NF-e — só dá pra definir no pedido antes de
- * gerar a nota a partir dele), indicador de presença e código do regime
- * tributário (não existem em lugar nenhum do schema), e categoria
- * financeira da parcela (não existe em NotasFiscaisParcelaDTO).
+ * Campos opcionais da nota. Confirmados contra NotasFiscaisDadosPostDTO em
+ * developer.bling.com.br (verificado em 2026-11-23 direto no openapi.json
+ * da referência oficial) **e, nesta revisão (2026-11-29), cruzados
+ * independentemente contra o código-fonte da SDK TypeScript não-oficial
+ * mais completa da API v3 (github.com/AlexandreBellas/bling-erp-api-js,
+ * `src/entities/nfes/interfaces/create.interface.ts`)** — essa segunda
+ * fonte confirmou que a revisão anterior estava ERRADA em dois pontos:
+ * `transporte` (transportador/volumes/veículo/frete) e `intermediador`
+ * EXISTEM de fato em `POST /nfe` e foram adicionados abaixo. Continua
+ * confirmado que NÃO existem no payload de NF-e (nem na SDK de
+ * referência, nem no schema oficial): série e vendedor (somente leitura —
+ * vêm do retorno da API), consumidor final e unidade de negócio (só nos
+ * DTOs de Pedido de Venda/Orçamento), indicador de presença e código do
+ * regime tributário, "pessoas autorizadas a acessar o XML" e retenções —
+ * nenhum desses tem campo em `ICreateBody`/`NotasFiscaisDadosPostDTO`, e
+ * por isso continuam de fora da tela (ver NotaFiscalLogisticaForm.tsx e
+ * NotaFiscalPagamentoForm.tsx para onde a tela documenta essa ausência
+ * para a usuária, em vez de simplesmente omitir sem explicação).
+ *
+ * `formaPagamento` por parcela (NOVO nesta revisão) É real — referencia
+ * um registro de `GET /formas-pagamentos` já cadastrado na conta Bling,
+ * mesmo padrão de `naturezaOperacao`. "Categoria financeira" também é
+ * real, mas NÃO existe em `NotasFiscaisParcelaDTO` — vive na conta a
+ * receber que o Bling associa à parcela, um recurso separado
+ * (`POST /contas/receber`). Por isso a seção de Pagamento da nota avulsa
+ * cria essa conta a receber à parte, depois da nota (ver
+ * app/api/notas-fiscais/avulsa/route.ts e lib/notasFiscais/blingContato.ts).
  */
 export interface NfeExtraFields {
   /** 1 Normal, 2 Complementar, 3 Ajuste, 4 Devolução, 5 Crédito, 6 Débito. */
@@ -141,8 +157,40 @@ export interface NfeExtraFields {
   seguro?: number
   despesas?: number
   desconto?: number
-  /** Cada parcela aceita data/valor/observações; forma de pagamento fica de fora por depender de um cadastro de formas de pagamento já existente na conta Bling, como naturezaOperacao. */
-  parcelas?: Array<{ data: string; valor: number; observacoes?: string }>
+  /**
+   * Cada parcela aceita data/valor/observações/forma de pagamento (`{id}`,
+   * referenciando um registro de `GET /formas-pagamentos` da conta Bling —
+   * é esse cadastro que distingue Boleto/Pix/Dinheiro/etc., exatamente
+   * como a tela do Bling faz; nunca inventamos um enum fixo de formas).
+   */
+  parcelas?: Array<{ data: string; valor: number; observacoes?: string; formaPagamentoId?: number }>
+  /**
+   * Transportador/volumes — confirmado em `ICreateBody.transporte` (ver
+   * comentário acima). `fretePorConta`: 0 CIF (remetente), 1 FOB
+   * (destinatário), 2 terceiros, 3 transporte próprio do remetente,
+   * 4 transporte próprio do destinatário, 9 sem ocorrência de transporte.
+   */
+  transporte?: {
+    fretePorConta?: 0 | 1 | 2 | 3 | 4 | 9
+    frete?: number
+    veiculo?: { placa?: string; uf?: string; marca?: string }
+    transportador?: {
+      nome: string
+      numeroDocumento?: string
+      ie?: string
+      endereco?: { endereco?: string; municipio?: string; uf?: string }
+    }
+    volume?: {
+      quantidade?: number
+      /** 1 Outro(s), 2 Volume(s), 3 Unidade(s), 4 Caixa(s), 5 Pacote(s), 6 Envelope(s), 7 Pallet(s), 8 Saco(s). */
+      especie?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+      numero?: string
+      pesoBruto?: number
+      pesoLiquido?: number
+    }
+  }
+  /** Intermediador da venda (marketplace) — confirmado em `ICreateBody.intermediador`. */
+  intermediador?: { cnpj: string; nomeUsuario: string }
 }
 
 export function buildNfePayload(params: {
@@ -201,7 +249,21 @@ export function buildNfePayload(params: {
       data: p.data,
       valor: p.valor,
       ...(p.observacoes ? { observacoes: p.observacoes } : {}),
+      ...(p.formaPagamentoId ? { formaPagamento: { id: p.formaPagamentoId } } : {}),
     }))
+  }
+  if (extras?.transporte) {
+    const t = extras.transporte
+    const transporte: Record<string, unknown> = {}
+    if (t.fretePorConta != null) transporte.fretePorConta = t.fretePorConta
+    if (t.frete != null) transporte.frete = t.frete
+    if (t.veiculo && (t.veiculo.placa || t.veiculo.uf || t.veiculo.marca)) transporte.veiculo = t.veiculo
+    if (t.transportador?.nome) transporte.transportador = t.transportador
+    if (t.volume && Object.values(t.volume).some(v => v != null && v !== '')) transporte.volume = t.volume
+    if (Object.keys(transporte).length > 0) payload.transporte = transporte
+  }
+  if (extras?.intermediador?.cnpj && extras.intermediador?.nomeUsuario) {
+    payload.intermediador = extras.intermediador
   }
 
   return payload

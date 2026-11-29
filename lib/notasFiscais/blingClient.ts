@@ -130,3 +130,80 @@ export async function buscarNaturezasOperacao(accessToken: string, descricao?: s
   const qs = descricao ? `?descricao=${encodeURIComponent(descricao)}&situacao=1` : '?situacao=1'
   return blingRequest(accessToken, `/naturezas-operacoes${qs}`, { method: 'GET' })
 }
+
+/**
+ * GET /formas-pagamentos — formas de pagamento já cadastradas na conta
+ * Bling (Boleto Bancário, PIX, Dinheiro, etc. — cada uma com seu próprio
+ * `tipoPagamento`). É esse cadastro que de fato diferencia "Boleto -
+ * Bling Conta" de "Pix - Bling Conta"/"Dinheiro" na tela do Bling — não
+ * um enum fixo nosso. Usado tanto na parcela da NF-e (`parcelas[].formaPagamento.id`,
+ * ver fieldMapping.ts) quanto na conta a receber criada a partir dela
+ * (ver criarContaReceberNoBling). Confirmado em
+ * `src/entities/formasDePagamento` da SDK de referência (ver
+ * lib/notasFiscais/README.md).
+ */
+export async function buscarFormasPagamento(accessToken: string) {
+  return blingRequest(accessToken, '/formas-pagamentos?pagina=1&limite=100&situacao=1', { method: 'GET' })
+}
+
+/**
+ * GET /categorias/receitas-despesas — categorias financeiras cadastradas
+ * na conta Bling. NÃO existe em `NotasFiscaisParcelaDTO` (a parcela da
+ * própria NF-e não tem campo de categoria) — é usada só ao criar a conta
+ * a receber correspondente (`criarContaReceberNoBling`), onde o campo
+ * `categoria.id` de fato existe.
+ */
+export async function buscarCategoriasFinanceiras(accessToken: string) {
+  return blingRequest(accessToken, '/categorias/receitas-despesas?pagina=1&limite=100&situacao=1', { method: 'GET' })
+}
+
+/**
+ * GET /contatos?numeroDocumento=... — busca um contato (cliente) já
+ * cadastrado na conta Bling pelo CPF/CNPJ, sem pontuação. A conta a
+ * receber (`POST /contas/receber`) exige `contato.{id}` referenciando um
+ * contato já existente NA CONTA BLING — nunca o id do cliente do Precy+,
+ * que é um cadastro inteiramente separado. Ver resolveOrCreateBlingContactId
+ * em lib/notasFiscais/blingContato.ts, que usa esta função antes de
+ * decidir se precisa criar um contato novo.
+ */
+export async function buscarContatoPorDocumento(accessToken: string, numeroDocumento: string) {
+  const limpo = numeroDocumento.replace(/\D/g, '')
+  return blingRequest(accessToken, `/contatos?numeroDocumento=${encodeURIComponent(limpo)}&limite=1`, { method: 'GET' })
+}
+
+/**
+ * POST /contatos — cria um contato na conta Bling quando a busca por
+ * documento não encontrou nenhum (cliente da nota avulsa que ainda nunca
+ * teve nenhuma nota/pedido emitido pra essa conta Bling). `situacao: 1`
+ * (ativo) e `tipo` (F/J) são obrigatórios no schema confirmado.
+ */
+export async function criarContatoNoBling(accessToken: string, body: Record<string, unknown>) {
+  return blingRequest(accessToken, '/contatos', { method: 'POST', body: JSON.stringify(body) })
+}
+
+/**
+ * POST /contas/receber — cria uma conta a receber na conta Bling
+ * (`Bling Conta`). É esse recurso, e não a NF-e em si, que de fato gera o
+ * boleto/Pix e expõe o link e o status de cobrança — confirmado em
+ * `src/entities/contasReceber` da SDK de referência: a resposta de
+ * `GET /contas/receber` traz `linkQRCodePix`/`linkBoleto`, e
+ * `GET /contas/receber/boletos?idOrigem=` traz `situacao` por conta.
+ * "Boleto - Bling Conta" e "Pix - Bling Conta" na tela da Precy+ são a
+ * MESMA chamada com um `formaPagamento.id` diferente (o cadastro de forma
+ * de pagamento escolhido pela usuária já diz se é boleto, Pix ou
+ * dinheiro) — nunca simulamos a geração do boleto/Pix fora dessa chamada
+ * real.
+ */
+export async function criarContaReceberNoBling(accessToken: string, body: Record<string, unknown>) {
+  return blingRequest(accessToken, '/contas/receber', { method: 'POST', body: JSON.stringify(body) })
+}
+
+/**
+ * GET /contas/receber/{id} — consulta uma conta a receber já criada, pra
+ * obter `linkBoleto`/`linkQRCodePix`/`situacao` atualizados (a criação
+ * costuma devolver só o `id`; o link do boleto/Pix pode levar um instante
+ * a mais para ser gerado do lado do Bling).
+ */
+export async function consultarContaReceberNoBling(accessToken: string, contaReceberId: string) {
+  return blingRequest(accessToken, `/contas/receber/${encodeURIComponent(contaReceberId)}`, { method: 'GET' })
+}

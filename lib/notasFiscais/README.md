@@ -1,5 +1,69 @@
 # Notas Fiscais (NF-e via Bling) — beta privado
 
+## Atualização 2026-11-29 — correção da tela de nota avulsa (padrão Bling)
+
+Pedido: deixar a emissão de nota avulsa com a mesma estrutura/campos do
+Bling (ver prompt original no histórico do chat). Cruzamos o schema desta
+vez contra **duas fontes independentes**: a referência oficial (já citada
+abaixo, de 2026-11-20/23) e o código-fonte da SDK TypeScript não-oficial
+mais completa da API v3
+([github.com/AlexandreBellas/bling-erp-api-js](https://github.com/AlexandreBellas/bling-erp-api-js),
+`src/entities/nfes/interfaces/create.interface.ts` e correlatos). Isso
+corrigiu dois pontos em que a revisão anterior estava ERRADA — achava que
+não existiam e na verdade existem:
+
+- **`transporte`** (transportador, veículo, volume) e **`intermediador`**
+  — ambos EXISTEM em `POST /nfe` e foram implementados
+  (`NotaFiscalLogisticaForm.tsx`, seção opcional "Transportador, volumes e
+  intermediador" na nota avulsa).
+- **`parcelas[].formaPagamento`** (`{id}`, referenciando `GET /formas-pagamentos`
+  da conta Bling) também existe e foi implementado — nova seção
+  "Pagamento" na nota avulsa (`NotaFiscalPagamentoForm.tsx`), com
+  condição de pagamento, "Gerar parcelas" e forma de pagamento por
+  parcela.
+
+Continua CONFIRMADO ausente (agora por duas fontes, não uma): série,
+vendedor, consumidor final, unidade de negócio, indicador de presença,
+código do regime tributário, "pessoas autorizadas a acessar o XML" e
+retenções (ISS/INSS/IR/CSLL/PIS/COFINS) — nenhum existe em
+`NotasFiscaisDadosPostDTO`/`ICreateBody`. Ficam de fora da tela, com nota
+explicativa visível para a usuária (não eram simplesmente omitidos sem
+explicação).
+
+"Categoria financeira" também não existe na parcela da própria NF-e — ela
+pertence à **conta a receber** que o Bling gera a partir do pagamento
+(`POST /contas/receber`, recurso separado). Por isso, depois que a nota é
+criada com sucesso, `lib/notasFiscais/pagamento.ts` cria uma conta a
+receber por parcela com forma de pagamento preenchida (resolvendo/criando
+o contato do cliente na conta Bling via `lib/notasFiscais/blingContato.ts`
+— ver `customers.bling_contact_id`, migration
+`notas_fiscais_pagamento_logistica.sql`). É essa chamada, e não a NF-e em
+si, que de fato diferencia "Boleto - Bling Conta" / "Pix - Bling Conta" /
+"Conta a receber/pagar" / "Dinheiro": são a MESMA chamada, variando só a
+forma de pagamento escolhida pela usuária entre as já cadastradas na
+conta Bling dela (nunca um enum fixo nosso) — e é o retorno dessa conta a
+receber (`linkBoleto`/`linkQRCodePix`/`situacao`) que traria o
+acompanhamento de status pedido, guardado em
+`fiscal_invoice_installments`. Falha na criação da conta a receber nunca
+desfaz nem marca a NF-e como erro — ela já existe de verdade no Bling
+nesse ponto; fica registrada por parcela em `error_message`.
+
+Escopo desta correção: só a tela de nota avulsa
+(`app/(dashboard)/notas-fiscais/avulsa/nova/page.tsx`) e a infraestrutura
+compartilhada (`fieldMapping.ts`, `blingClient.ts`) — de propósito, a
+tela de emissão por pedido (`app/(dashboard)/notas-fiscais/[orderId]`) e
+`NotaFiscalExtrasForm.tsx` continuam funcionando exatamente como antes
+(a única mudança ali é a prop opcional `hideParcelas`, default `false`,
+usada só pela nota avulsa para não duplicar a seção de parcelas antiga
+com a nova seção de Pagamento).
+
+Ainda não testado contra uma conta Bling real (mesma limitação de sempre
+— sem sandbox, ver seção própria mais abaixo) e **ainda depende da
+conexão OAuth do Bling estar configurada em produção** (ver "O que falta
+pra eu continuar" abaixo — não há indicação de que isso tenha avançado
+desde 2026-11-20). `npx tsc --noEmit` e `npx eslint` passam sem erros nos
+arquivos novos/alterados.
+
 ## O que existe hoje
 
 - Módulo visível e funcional **só** para a conta `jessicamarianecosta@gmail.com`,
@@ -182,8 +246,12 @@ acima), e validado com `npx tsc --noEmit` (sem erros).
    Área do Integrador → Criar aplicativo), visibilidade **Privado**,
    com o "Link de redirecionamento" **exatamente**
    `<NEXT_PUBLIC_APP_URL>/api/bling/oauth/callback`, e selecionando os
-   escopos/categorias: pelo menos **Notas Fiscais Eletrônicas** e
-   **Naturezas de Operação**. Essa etapa exige decisões só da usuária
+   escopos/categorias: pelo menos **Notas Fiscais Eletrônicas**,
+   **Naturezas de Operação**, **Contatos**, **Formas de Pagamento**,
+   **Categorias de Receitas e Despesas** e **Contas a Receber** (os
+   quatro últimos passaram a ser necessários na atualização de
+   2026-11-29, para a seção de Pagamento da nota avulsa). Essa etapa
+   exige decisões só da usuária
    (nome do app, categoria de negócio, quais escopos marcar) e cria um
    registro real na conta Bling de produção — não fiz isso sozinho.
    Se um app assim já existir, só preciso do Client ID/Secret dele.
@@ -204,6 +272,10 @@ acima), e validado com `npx tsc --noEmit` (sem erros).
 
 ## Configuração necessária (nenhum segredo no código)
 
+0. **Rodar a migration nova** `supabase/migrations/notas_fiscais_pagamento_logistica.sql`
+   manualmente no SQL Editor do Supabase (cria `fiscal_invoice_installments`
+   e a coluna `customers.bling_contact_id` — o MCP do Supabase não tem
+   permissão de escrita de schema, só leitura; ver ways-of-working).
 1. Em [developer.bling.com.br/aplicativos](https://developer.bling.com.br/aplicativos),
    cadastre um aplicativo ligado à API v3, com a URL de callback:
    `<NEXT_PUBLIC_APP_URL>/api/bling/oauth/callback`

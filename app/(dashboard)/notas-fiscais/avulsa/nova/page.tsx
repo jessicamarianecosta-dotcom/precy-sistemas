@@ -15,6 +15,8 @@ import {
 } from 'lucide-react'
 import { CompletarDestinatarioModal } from '@/components/notasFiscais/CompletarDestinatarioModal'
 import { NotaFiscalExtrasForm, criarNfeExtrasPadrao, extrasParaPayload, type NfeExtrasState } from '@/components/notasFiscais/NotaFiscalExtrasForm'
+import { NotaFiscalPagamentoForm, criarPagamentoPadrao, pagamentoParaPayloadNfe, pagamentoParaDetalheServidor, type NfePagamentoState } from '@/components/notasFiscais/NotaFiscalPagamentoForm'
+import { NotaFiscalLogisticaForm, criarLogisticaPadrao, logisticaParaPayload, type NfeLogisticaState } from '@/components/notasFiscais/NotaFiscalLogisticaForm'
 
 interface AvulsaItem {
   tempId: string
@@ -46,6 +48,8 @@ export default function NovaNotaAvulsaPage() {
 
   const [naturezaOperacao, setNaturezaOperacao] = useState('Venda de mercadoria')
   const [extras, setExtras] = useState<NfeExtrasState>(criarNfeExtrasPadrao())
+  const [pagamento, setPagamento] = useState<NfePagamentoState>(criarPagamentoPadrao())
+  const [logistica, setLogistica] = useState<NfeLogisticaState>(criarLogisticaPadrao())
 
   // ── Destinatário ──
   const [customerMode, setCustomerMode] = useState<'existing' | 'new'>('existing')
@@ -163,6 +167,7 @@ export default function NovaNotaAvulsaPage() {
   const criarMutation = useMutation({
     mutationFn: async () => {
       setMissingFields(null)
+      const logisticaPayload = logisticaParaPayload(logistica)
       const res = await fetch('/api/notas-fiscais/avulsa', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -173,7 +178,12 @@ export default function NovaNotaAvulsaPage() {
             description: i.name, code: i.code || undefined, unit: i.unit,
             quantity: Number(i.quantity), unitPrice: Number(i.unitPrice), ncm: i.ncm || null,
           })),
-          extras: extrasParaPayload(extras),
+          extras: {
+            ...extrasParaPayload(extras),
+            parcelas: pagamentoParaPayloadNfe(pagamento),
+            ...logisticaPayload,
+          },
+          pagamentoDetalhe: pagamentoParaDetalheServidor(pagamento),
         }),
       })
       const bodyJson = await res.json()
@@ -223,9 +233,16 @@ export default function NovaNotaAvulsaPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-      {/* ── Operação ── */}
+      {/* ── Dados da nota ── */}
       <div className="card p-5 space-y-2">
-        <h3 className="text-sm font-semibold text-text-primary dark:text-stone-100">Operação</h3>
+        <h3 className="text-sm font-semibold text-text-primary dark:text-stone-100">Dados da nota</h3>
+        <p className="text-[11px] text-text-muted">
+          Tipo de saída, número e data/hora de emissão são preenchidos automaticamente (a nota avulsa não tem série
+          própria — isso é controlado direto na conta Bling). Finalidade da nota está na seção &ldquo;Informações
+          adicionais&rdquo;, mais abaixo. Loja/unidade de negócio, indicador de presença, consumidor final e código do
+          regime tributário não aparecem aqui porque esses campos não existem no schema de criação de NF-e da API do
+          Bling (confirmado contra a referência oficial) — só na tela web do Bling.
+        </p>
         <label className="text-xs text-text-muted mb-1 block">Natureza da operação</label>
         <input
           type="text"
@@ -493,7 +510,11 @@ export default function NovaNotaAvulsaPage() {
       </div>
       </div>
 
-      <NotaFiscalExtrasForm value={extras} onChange={setExtras} />
+      <NotaFiscalPagamentoForm value={pagamento} onChange={setPagamento} total={total} />
+
+      <NotaFiscalLogisticaForm value={logistica} onChange={setLogistica} />
+
+      <NotaFiscalExtrasForm value={extras} onChange={setExtras} hideParcelas />
 
       {showEditCustomerModal && selectedCustomer && (
         <CompletarDestinatarioModal
