@@ -120,10 +120,11 @@ export default function OrcamentosPage() {
   const [generating,setGenerating]=useState(false)
   const [step,setStep]=useState<Step>(1)
   const [saving,setSaving]=useState(false)
-  const [clientMode,setClientMode]=useState<'existing'|'new'>('existing')
+  const [clientMode,setClientMode]=useState<'existing'|'new'|'balcao'>('existing')
   const [clientId,setClientId]=useState('')
   const [clientSearch,setClientSearch]=useState('')
   const [newClient,setNewClient]=useState<NewClientData>({name:'',phone:'',email:''})
+  const [balcaoClient,setBalcaoClient]=useState({name:'Cliente Balcão',phone:''})
   const [items,setItems]=useState<BudgetItem[]>([])
   // ids de budget_items que já existem de fato no banco (carregados via openEdit).
   // Um item recém-adicionado nesta sessão de edição só ganha essa persistência
@@ -195,7 +196,7 @@ export default function OrcamentosPage() {
   const {data:customers}=useQuery<any[]>({
     queryKey:['customers-select',companyId],enabled:!!companyId,
     queryFn:async()=>{
-      const r:any=await supabase.from('customers').select('id,name,phone,email').eq('company_id',companyId!).order('name')
+      const r:any=await supabase.from('customers').select('id,name,phone,email').eq('company_id',companyId!).eq('is_balcao',false).order('name')
       return r?.data??[]
     },
   })
@@ -233,7 +234,7 @@ export default function OrcamentosPage() {
   function goNext(){setStep(s=>Math.min(5,s+1)as Step)}
   function goPrev(){setStep(s=>Math.max(1,s-1)as Step)}
   function canProceed(){
-    if(step===1)return clientMode==='existing'?!!clientId:newClient.name.trim().length>0
+    if(step===1)return clientMode==='existing'?!!clientId:clientMode==='balcao'?true:newClient.name.trim().length>0
     if(step===2)return items.length>0
     if(step===3&&payCondition==='prazo'){
       if(prazoType==='dias')return prazoDays>=1
@@ -245,6 +246,7 @@ export default function OrcamentosPage() {
     setEditingBudgetId(null)
     setOpenedAsEdit(false);setAutoCreatedDraftId(null);ensureBudgetIdRef.current=null
     setStep(1);setItems([]);setPersistedItemIds(new Set());setClientId('');setClientSearch('');setNewClient({name:'',phone:'',email:''})
+    setBalcaoClient({name:'Cliente Balcão',phone:''})
     setClientMode('existing');setGlobalDisc(0);setPayMethod('');setPayCond('avista')
     setInstall(2);setSignalAmt(0);setSignalMode('value');setSignalPct(50)
     setPrazoType('dias');setPrazoDays(30);setPrazoDate('');setIssueDate(new Date())
@@ -320,6 +322,15 @@ export default function OrcamentosPage() {
     if(clientMode==='new'&&newClient.name.trim()){
       const {data:nc,error}=await(supabase.from('customers')as any)
         .insert([{company_id:companyId!,name:newClient.name.trim(),phone:newClient.phone||null,email:newClient.email||null}])
+        .select('id').single()
+      if(error)throw error
+      setClientId(nc.id);setClientMode('existing')
+      qc.invalidateQueries({queryKey:['customers-select',companyId]})
+      return nc.id
+    }
+    if(clientMode==='balcao'){
+      const {data:nc,error}=await(supabase.from('customers')as any)
+        .insert([{company_id:companyId!,name:balcaoClient.name.trim()||'Cliente Balcão',phone:balcaoClient.phone||null,is_balcao:true}])
         .select('id').single()
       if(error)throw error
       setClientId(nc.id);setClientMode('existing')
@@ -1037,12 +1048,12 @@ export default function OrcamentosPage() {
                     <p className="text-sm font-bold text-text-primary dark:text-stone-100 mb-1">Para quem é este orçamento?</p>
                     <p className="text-xs text-text-muted dark:text-stone-500">Selecione ou adicione um cliente</p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['existing','new']as const).map(mode=>(
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['existing','new','balcao']as const).map(mode=>(
                       <button key={mode} onClick={()=>setClientMode(mode)}
                         className={clsx('flex items-center justify-center gap-2 py-3 rounded-xl border text-sm font-medium transition-all',
                           clientMode===mode?'border-primary bg-primary-50 dark:bg-primary/10 text-primary':'border-border dark:border-stone-700 text-text-secondary dark:text-stone-400 hover:border-primary/50')}>
-                        <User size={15}/>{mode==='existing'?'Já cadastrado':'Novo cliente'}
+                        <User size={15}/>{mode==='existing'?'Já cadastrado':mode==='new'?'Novo cliente':'Cliente balcão'}
                       </button>
                     ))}
                   </div>
@@ -1067,7 +1078,7 @@ export default function OrcamentosPage() {
                         ))}
                       </div>
                     </div>
-                  ):(
+                  ):clientMode==='new'?(
                     <div className="space-y-3 p-4 rounded-xl border border-border dark:border-stone-700 bg-primary-50/30 dark:bg-primary/5">
                       <p className="text-xs font-semibold text-text-muted uppercase tracking-wider">Dados do novo cliente</p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1082,6 +1093,20 @@ export default function OrcamentosPage() {
                         <div>
                           <label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">E-mail</label>
                           <input className="input" type="email" placeholder="email@exemplo.com" value={newClient.email} onChange={e=>setNewClient(p=>({...p,email:e.target.value}))}/>
+                        </div>
+                      </div>
+                    </div>
+                  ):(
+                    <div className="space-y-3 p-4 rounded-xl border border-border dark:border-stone-700 bg-primary-50/30 dark:bg-primary/5">
+                      <p className="text-xs font-semibold text-text-muted uppercase tracking-wider">Dados do cliente balcão</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">Nome</label>
+                          <input className="input" placeholder="Nome completo" value={balcaoClient.name} onChange={e=>setBalcaoClient(p=>({...p,name:e.target.value}))}/>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">Telefone</label>
+                          <input className="input" placeholder="(11) 99999-9999" value={balcaoClient.phone} onChange={e=>setBalcaoClient(p=>({...p,phone:e.target.value}))}/>
                         </div>
                       </div>
                     </div>
@@ -1488,7 +1513,7 @@ export default function OrcamentosPage() {
                   <div className="space-y-2">
                     <div className="p-3.5 rounded-xl border border-border dark:border-stone-700 bg-white dark:bg-white/[0.02]">
                       <div className="flex items-center gap-2 mb-2"><User size={13} className="text-primary"/><span className="text-xs font-semibold text-text-muted uppercase tracking-wider">Cliente</span></div>
-                      <p className="text-sm font-medium text-text-primary dark:text-stone-100">{clientMode==='new'?newClient.name||'—':(customers??[]).find((c:any)=>c.id===clientId)?.name??'—'}</p>
+                      <p className="text-sm font-medium text-text-primary dark:text-stone-100">{clientMode==='new'?newClient.name||'—':clientMode==='balcao'?balcaoClient.name||'Cliente Balcão':(customers??[]).find((c:any)=>c.id===clientId)?.name??'—'}</p>
                     </div>
                     <div className="p-3.5 rounded-xl border border-border dark:border-stone-700 bg-white dark:bg-white/[0.02]">
                       <div className="flex items-center gap-2 mb-2"><Package size={13} className="text-primary"/><span className="text-xs font-semibold text-text-muted uppercase tracking-wider">{items.length} item{items.length!==1?'s':''}</span></div>

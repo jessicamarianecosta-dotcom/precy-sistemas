@@ -50,6 +50,7 @@ import {
   Percent,
   UserPlus,
   UserCheck,
+  UserX,
   Ruler,
   Scissors,
   Box,
@@ -389,12 +390,13 @@ function PedidosPage() {
   }
 
   /* Cliente: cadastrado x novo */
-  const [customerMode, setCustomerMode] = useState<'existing' | 'new'>('existing')
+  const [customerMode, setCustomerMode] = useState<'existing' | 'new' | 'balcao'>('existing')
   const [customerSearch, setCustomerSearch] = useState('')
   const [showCustomerPicker, setShowCustomerPicker] = useState(false)
   const [newCustomer, setNewCustomer] = useState({
     name: '', phone: '', email: '', cpf_cnpj: '', address: '', city: '', notes: '',
   })
+  const [balcaoCustomer, setBalcaoCustomer] = useState({ name: 'Cliente Balcão', phone: '' })
 
   /* Carrinho de itens do pedido */
   const [items, setItems] = useState<OrderItem[]>([])
@@ -532,6 +534,7 @@ function PedidosPage() {
         .from('customers')
         .select('id, name, phone, email, cpf_cnpj, address, city, notes')
         .eq('company_id', companyId!)
+        .eq('is_balcao', false)
         .order('name')
       return response?.data ?? []
     },
@@ -821,6 +824,34 @@ function PedidosPage() {
     },
     onError: (err: Error) => {
       toast('error', `Erro ao cadastrar cliente: ${err.message}`)
+    },
+  })
+
+  const createBalcaoCustomerMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await (supabase.from('customers') as any)
+        .insert([{
+          company_id: companyId!,
+          name: balcaoCustomer.name.trim() || 'Cliente Balcão',
+          phone: balcaoCustomer.phone || null,
+          is_balcao: true,
+          total_purchases: 0,
+        }])
+        .select('id')
+        .single()
+      if (error) throw new Error(error.message)
+      return data.id as string
+    },
+    onSuccess: (newId) => {
+      queryClient.invalidateQueries({ queryKey: ['customers-select', companyId] })
+      setValue('customer_id', newId, { shouldValidate: true })
+      setCustomerMode('existing')
+      setCustomerSearch(balcaoCustomer.name.trim() || 'Cliente Balcão')
+      setBalcaoCustomer({ name: 'Cliente Balcão', phone: '' })
+      toast('success', 'Cliente balcão adicionado!')
+    },
+    onError: (err: Error) => {
+      toast('error', `Erro ao adicionar cliente balcão: ${err.message}`)
     },
   })
 
@@ -2717,7 +2748,7 @@ function PedidosPage() {
                     <User size={12} /> Cliente
                   </h3>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
                       onClick={() => setCustomerMode('existing')}
@@ -2741,6 +2772,18 @@ function PedidosPage() {
                       )}
                     >
                       <UserPlus size={14} /> Novo cliente
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerMode('balcao')}
+                      className={clsx(
+                        'flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-semibold border transition-colors',
+                        customerMode === 'balcao'
+                          ? 'bg-primary text-white border-primary'
+                          : 'bg-transparent text-text-muted border-border dark:border-border-dark hover:border-primary/40'
+                      )}
+                    >
+                      <UserX size={14} /> Cliente balcão
                     </button>
                   </div>
 
@@ -2810,7 +2853,7 @@ function PedidosPage() {
                         </div>
                       )}
                     </div>
-                  ) : (
+                  ) : customerMode === 'new' ? (
                     <div className="space-y-3 rounded-xl border border-border dark:border-border-dark p-3.5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="sm:col-span-2">
@@ -2858,6 +2901,33 @@ function PedidosPage() {
                         >
                           {createCustomerMutation.isPending && <Loader2 size={14} className="animate-spin" />}
                           {createCustomerMutation.isPending ? 'Salvando...' : 'Salvar cliente'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 rounded-xl border border-border dark:border-border-dark p-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-sm font-medium text-text-primary dark:text-stone-200 mb-1.5">Nome</label>
+                          <input type="text" className="input" placeholder="Nome completo" value={balcaoCustomer.name} onChange={e => setBalcaoCustomer(p => ({ ...p, name: e.target.value }))} />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-text-primary dark:text-stone-200 mb-1.5">Telefone</label>
+                          <input type="text" className="input" placeholder="(11) 99999-9999" value={balcaoCustomer.phone} onChange={e => setBalcaoCustomer(p => ({ ...p, phone: e.target.value }))} />
+                        </div>
+                      </div>
+                      <div className="flex gap-2 pt-1">
+                        <button type="button" onClick={() => setCustomerMode('existing')} className="btn-secondary flex-1">
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={createBalcaoCustomerMutation.isPending}
+                          onClick={() => createBalcaoCustomerMutation.mutate()}
+                          className="btn-primary flex-1 flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          {createBalcaoCustomerMutation.isPending && <Loader2 size={14} className="animate-spin" />}
+                          {createBalcaoCustomerMutation.isPending ? 'Salvando...' : 'Usar cliente balcão'}
                         </button>
                       </div>
                     </div>

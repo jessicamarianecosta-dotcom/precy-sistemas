@@ -1134,6 +1134,7 @@ function DashboardEssencialView({
         .from('customers')
         .select('id', { count: 'exact', head: true })
         .eq('company_id', companyId!)
+        .eq('is_balcao', false)
       return count ?? 0
     },
   })

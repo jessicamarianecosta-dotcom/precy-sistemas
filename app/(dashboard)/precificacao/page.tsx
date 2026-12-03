@@ -223,7 +223,7 @@ function MarginSlider({ value, onChange }: { value: number; onChange: (v: number
             type="text"
             inputMode="numeric"
             value={text}
-            onFocus={() => setFocused(true)}
+            onFocus={e => { setFocused(true); e.target.select() }}
             onChange={e => handleTextChange(e.target.value)}
             onBlur={e => { setFocused(false); commit(e.target.value) }}
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}

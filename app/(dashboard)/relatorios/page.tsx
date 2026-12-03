@@ -189,7 +189,7 @@ export default function RelatoriosPage() {
     ...q, queryKey: ['rep-orders', companyId, start, end],
     queryFn: async () => {
       const { data } = await (supabase.from('orders') as any)
-        .select('id, status, total, due_date, customers(name), service_name, created_at')
+        .select('id, status, total, due_date, customers(name, is_balcao), service_name, created_at')
         .eq('company_id', companyId!)
         .gte('created_at', start + 'T00:00:00')
         .lte('created_at', end   + 'T23:59:59')
@@ -201,7 +201,7 @@ export default function RelatoriosPage() {
     ...q, queryKey: ['rep-customers', companyId],
     queryFn: async () => {
       const { data } = await (supabase.from('customers') as any)
-        .select('id, name, created_at').eq('company_id', companyId!)
+        .select('id, name, created_at').eq('company_id', companyId!).eq('is_balcao', false)
       return data ?? []
     },
   })
@@ -286,12 +286,19 @@ export default function RelatoriosPage() {
   const topClients = useMemo(() => {
     const map: Record<string, { name: string; count: number; total: number }> = {}
     orders.forEach(o => {
+      if ((o.customers as any)?.is_balcao) return
       const name = (o.customers as any)?.name ?? 'Sem cliente'
       if (!map[name]) map[name] = { name, count: 0, total: 0 }
       map[name].count++
       map[name].total += Number(o.total)
     })
     return Object.values(map).sort((a,b) => b.total - a.total).slice(0, 8)
+  }, [orders])
+
+  // Vendas balcão (clientes avulsos, não cadastrados no CRM)
+  const balcaoStats = useMemo(() => {
+    const balcaoOrders = orders.filter(o => (o.customers as any)?.is_balcao)
+    return { count: balcaoOrders.length, total: balcaoOrders.reduce((s, o) => s + Number(o.total || 0), 0) }
   }, [orders])
 
   // Produtos
@@ -555,10 +562,11 @@ export default function RelatoriosPage() {
         ══════════════════════════════ */}
         {activeTab === 'clientes' && (
           <div className="space-y-4 animate-fadeIn">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <KPI label="Total clientes"    value={fmtN(customers.length)}      icon={Users}    />
               <KPI label="Com pedidos"       value={fmtN(new Set(orders.map(o=>(o.customers as any)?.name).filter(Boolean)).size)} icon={ShoppingCart} color="text-primary" />
               <KPI label="Ticket por cliente" value={fmt(customers.length > 0 ? totalOrderValue / (new Set(orders.map(o=>(o.customers as any)?.name).filter(Boolean)).size || 1) : 0)} icon={DollarSign} color="text-green-500" />
+              <KPI label="Vendas balcão"     value={fmtN(balcaoStats.count)}     sub={fmt(balcaoStats.total)} icon={Users} color="text-amber-500" />
             </div>
 
             {topClients.length > 0 && (

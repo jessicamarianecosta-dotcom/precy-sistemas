@@ -140,6 +140,7 @@ export default function ClientesPage() {
         .from('customers')
         .select('*')
         .eq('company_id', companyId!)
+        .eq('is_balcao', false)
         .order('created_at', { ascending: false })
       return (data as Customer[]) ?? []
     },
