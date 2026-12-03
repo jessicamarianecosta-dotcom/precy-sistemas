@@ -7,6 +7,19 @@ export function createApprovalToken(){const token=randomBytes(32).toString('base
 export function hashApprovalToken(token:string){return createHash('sha256').update(token).digest('hex')}
 export function hasDigitalArtApprovalBeta(email?:string|null){return (email??'').trim().toLowerCase()===DIGITAL_ART_APPROVAL_BETA_EMAIL}
 
+/**
+ * Converte uma data (YYYY-MM-DD, ou já um timestamp) no fim do dia no
+ * horário de Brasília (UTC-3), para que o prazo valha até o fim do dia
+ * informado — e não expire logo nas primeiras horas dele por causa do
+ * fuso. Datas que já vêm com horário (ex.: due_date como timestamptz)
+ * são preservadas como estão.
+ */
+export function endOfDayDeadline(date: string | null | undefined): string | null {
+  if (!date) return null
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(date)
+  return dateOnly ? new Date(`${date}T23:59:59-03:00`).toISOString() : new Date(date).toISOString()
+}
+
 export function encryptApprovalToken(token:string){
  const secret=process.env.SUPABASE_SERVICE_ROLE_KEY
  if(!secret) throw new Error('Chave de criptografia indisponível.')

@@ -3,7 +3,7 @@ import { createServerComponentClient } from '@supabase/auth-helpers-nextjs'
 import { cookies } from 'next/headers'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { resolveCompanyIdForUser } from '@/lib/supabase/pgHelpers'
-import { createApprovalToken, encryptApprovalToken, decryptApprovalToken, hasDigitalArtApprovalBeta } from '@/lib/orders/digitalArtApproval'
+import { createApprovalToken, encryptApprovalToken, decryptApprovalToken, hasDigitalArtApprovalBeta, endOfDayDeadline } from '@/lib/orders/digitalArtApproval'
 
 /**
  * Aprovação digital de arte — modelo por PEDIDO, não por item: um único
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
     if (oe) throw oe; if (!order) return NextResponse.json({ error: 'Pedido não encontrado.' }, { status: 404 })
 
     const publicNotes = body.publicNotes !== undefined ? (String(body.publicNotes ?? '').trim().slice(0, 2000) || null) : undefined
-    const deadline = body.deadline !== undefined ? (body.deadline ? new Date(body.deadline).toISOString() : null) : undefined
+    const deadline = body.deadline !== undefined ? endOfDayDeadline(body.deadline) : undefined
 
     const { data: existing, error: ee } = await db.from('order_art_approval_links')
       .select('id').eq('company_id', companyId).eq('order_id', orderId)
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       const { error: ie } = await db.from('order_art_approval_links').insert({
         company_id: companyId, order_id: orderId, token_hash: tokenHash, token_ciphertext: encryptApprovalToken(token),
         status: 'aguardando_aprovacao', current_version: 1,
-        public_notes: publicNotes ?? null, deadline: deadline ?? order.due_date, created_by: user.id,
+        public_notes: publicNotes ?? null, deadline: deadline ?? endOfDayDeadline(order.due_date), created_by: user.id,
       })
       if (ie) throw ie
     }

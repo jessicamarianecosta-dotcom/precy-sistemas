@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { resolveCompanyIdForUser } from '@/lib/supabase/pgHelpers'
-import { createApprovalToken, encryptApprovalToken, ART_FINISHING_INSTRUCTIONS, ART_FINISHING_INSTRUCTIONS_VERSION, hasDigitalArtApprovalBeta } from '@/lib/orders/digitalArtApproval'
+import { createApprovalToken, encryptApprovalToken, ART_FINISHING_INSTRUCTIONS, ART_FINISHING_INSTRUCTIONS_VERSION, hasDigitalArtApprovalBeta, endOfDayDeadline } from '@/lib/orders/digitalArtApproval'
 
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf']
 
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       const { token, tokenHash } = createApprovalToken()
       const { data: created, error: ie } = await db.from('order_art_approval_links').insert({
         company_id: companyId, order_id: orderId, token_hash: tokenHash, token_ciphertext: encryptApprovalToken(token),
-        status: 'aguardando_aprovacao', current_version: 1, deadline: order.due_date, created_by: user.id,
+        status: 'aguardando_aprovacao', current_version: 1, deadline: endOfDayDeadline(order.due_date), created_by: user.id,
       }).select('id').single()
       if (ie) throw ie
       link = created
