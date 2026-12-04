@@ -2681,8 +2681,13 @@ function PedidosPage() {
             {/* Header */}
             <div className="flex items-center justify-between p-4 sm:p-5 border-b border-border dark:border-border-dark flex-shrink-0">
               <div>
-                <h2 className="text-base font-semibold text-text-primary dark:text-stone-100">
+                <h2 className="text-base font-semibold text-text-primary dark:text-stone-100 flex items-center gap-2">
                   {editingId ? 'Editar Pedido' : 'Novo Pedido'}
+                  {editingId && (
+                    <span className="text-xs font-mono font-normal text-text-muted dark:text-stone-500">
+                      {(orders ?? []).find((o: any) => o.id === editingId)?.order_number || ''}
+                    </span>
+                  )}
                 </h2>
                 {editingId && (
                   <p className="text-xs text-text-muted dark:text-stone-500 mt-0.5">
