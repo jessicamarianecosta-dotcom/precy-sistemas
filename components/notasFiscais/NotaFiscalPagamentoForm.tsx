@@ -194,13 +194,18 @@ export function NotaFiscalPagamentoForm({
   }
 
   function addParcela(preset?: Partial<ParcelaPagamentoState>) {
+    // Pré-preenche o valor com o que ainda falta alocar do total da nota
+    // (na prática, o total inteiro na primeira parcela) — só uma
+    // conveniência de preenchimento, totalmente editável depois.
+    const alocado = value.parcelas.reduce((sum, p) => sum + (Number(p.valor) || 0), 0)
+    const restante = Math.round((total - alocado) * 100) / 100
     patch({
       parcelas: [
         ...value.parcelas,
         {
           tempId: uid(),
           data: '',
-          valor: '',
+          valor: restante > 0 ? String(restante) : '',
           observacoes: '',
           formaPagamentoId: value.formaPagamentoPadraoId,
           categoriaId: '',
