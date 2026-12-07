@@ -13,8 +13,9 @@ import {
 import { CompletarDestinatarioModal, type DestinatarioFiscalEditavel } from '@/components/notasFiscais/CompletarDestinatarioModal'
 import { EditarNcmInline } from '@/components/notasFiscais/EditarNcmInline'
 import { NotaFiscalExtrasForm, criarNfeExtrasPadrao, extrasParaPayload, type NfeExtrasState } from '@/components/notasFiscais/NotaFiscalExtrasForm'
-import { NotaFiscalPagamentoForm, criarPagamentoPadrao, pagamentoParaPayloadNfe, pagamentoParaDetalheServidor, type NfePagamentoState } from '@/components/notasFiscais/NotaFiscalPagamentoForm'
+import { NotaFiscalPagamentoForm, criarPagamentoPadrao, pagamentoParaPayloadNfe, pagamentoParaDetalheServidor, jurosMultaParaPayload, type NfePagamentoState } from '@/components/notasFiscais/NotaFiscalPagamentoForm'
 import { NotaFiscalLogisticaForm, criarLogisticaPadrao, logisticaParaPayload, type NfeLogisticaState } from '@/components/notasFiscais/NotaFiscalLogisticaForm'
+import { CobrancaParcelas } from '@/components/notasFiscais/CobrancaParcelas'
 
 interface MissingField {
   field: string
@@ -72,6 +73,7 @@ export default function NotaFiscalPedidoPage() {
             ...logisticaPayload,
           },
           pagamentoDetalhe: pagamentoParaDetalheServidor(pagamento),
+          ...jurosMultaParaPayload(pagamento),
         }),
       })
       const body = await res.json()
@@ -312,6 +314,8 @@ export default function NotaFiscalPedidoPage() {
           <NotaFiscalExtrasForm value={extras} onChange={setExtras} hideParcelas />
         </>
       )}
+
+      {existingInvoice?.bling_invoice_id && <CobrancaParcelas invoiceId={existingInvoice.id} />}
 
       {showClienteModal && customer && (
         <CompletarDestinatarioModal

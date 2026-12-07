@@ -34,6 +34,23 @@
  * código-fonte da SDK TypeScript de referência da API v3): "pessoas
  * autorizadas a acessar o XML" e "retenções" — ver
  * NotaFiscalLogisticaForm.tsx para onde isso é explicado na tela.
+ *
+ * "Juros e multa por atraso" (campos abaixo) são a MESMA situação:
+ * confirmado em 2026-12-07, lendo o schema completo e oficial de
+ * `POST /contas/receber` (ContasDadosBaseDTO + ContasReceberDadosBaseDTO +
+ * ContasReceberDadosDTO, direto do openapi.json da referência interativa)
+ * — não existe nenhum campo de juros/multa em nenhum endpoint de conta a
+ * receber/boleto da API v3. Isso não é uma configuração POR NOTA do lado
+ * do Bling nem algo específico do Paraná (juros de mora e multa por
+ * atraso são regidos por lei federal — Código Civil/CDC — não por estado):
+ * o Bling só deixaria configurar isso de forma automática na conta
+ * (cadastro de boleto/convênio bancário), fora do alcance desta API.
+ * Por isso os dois campos abaixo nunca viram um campo estruturado da
+ * cobrança — eles só compõem um texto de aviso, anexado ao `historico` de
+ * cada parcela (ver `formatarClausulaJurosMulta` em
+ * lib/notasFiscais/pagamento.ts), que o Bling grava como "observações da
+ * conta a receber". Não há cálculo automático nem cobrança de fato desse
+ * valor pelo Bling — é só um aviso visível pra quem for pagar.
  */
 
 import { useState } from 'react'
@@ -56,6 +73,10 @@ export interface NfePagamentoState {
   geradorQuantidade: string
   geradorPrimeiroVencimento: string
   geradorIntervaloDias: string
+  /** % de multa por atraso — só um aviso no texto da cobrança, ver comentário no topo do arquivo. */
+  multaPercentual: string
+  /** % de juros de mora ao mês — mesma ressalva. */
+  jurosPercentual: string
 }
 
 function uid() {
@@ -70,6 +91,14 @@ export function criarPagamentoPadrao(): NfePagamentoState {
     geradorQuantidade: '1',
     geradorPrimeiroVencimento: hoje,
     geradorIntervaloDias: '30',
+    // Valores mais usados no mercado brasileiro em cobranças comerciais —
+    // multa de 2% é também o teto do CDC pra relações de consumo (art. 52
+    // §1º), e juros de mora de 1% ao mês é o convencional histórico em
+    // boletos quando nada diferente é combinado (Código Civil, art. 406).
+    // Nacional, não específico do Paraná — não existe regra estadual pra
+    // isso. Editável: a usuária pode trocar livremente.
+    multaPercentual: '2',
+    jurosPercentual: '1',
   }
 }
 
@@ -83,6 +112,19 @@ export function pagamentoParaPayloadNfe(state: NfePagamentoState) {
     observacoes: p.observacoes.trim() || undefined,
     formaPagamentoId: p.formaPagamentoId ? Number(p.formaPagamentoId) : undefined,
   }))
+}
+
+/**
+ * % de multa/juros de mora informados — vão soltos no corpo da requisição
+ * de criação (não fazem parte de `pagamentoDetalhe` nem da NF-e em si),
+ * pra lib/notasFiscais/pagamento.ts compor o aviso de atraso no
+ * `historico` de cada parcela (ver comentário no topo deste arquivo).
+ */
+export function jurosMultaParaPayload(state: NfePagamentoState) {
+  return {
+    multaPercentual: state.multaPercentual !== '' ? Number(state.multaPercentual) : undefined,
+    jurosPercentual: state.jurosPercentual !== '' ? Number(state.jurosPercentual) : undefined,
+  }
 }
 
 /** Detalhe completo (inclui categoria) enviado à rota de criação só para gerar as contas a receber depois da nota. */
@@ -191,6 +233,31 @@ export function NotaFiscalPagamentoForm({
         <p className="text-[11px] text-text-muted mt-0.5">
           Condição de pagamento, parcelas e categoria financeira — igual ao Bling. As formas de pagamento e categorias
           abaixo vêm direto da sua conta Bling conectada.
+        </p>
+      </div>
+
+      <div className="rounded-xl border border-border dark:border-border-dark p-3 grid grid-cols-2 gap-3 max-w-xs">
+        <div>
+          <label className="text-xs text-text-muted mb-1 block">Multa por atraso (%)</label>
+          <input
+            type="number" min={0} step="0.01" className="input w-full"
+            value={value.multaPercentual}
+            onChange={e => patch({ multaPercentual: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="text-xs text-text-muted mb-1 block">Juros de mora (% a.m.)</label>
+          <input
+            type="number" min={0} step="0.01" className="input w-full"
+            value={value.jurosPercentual}
+            onChange={e => patch({ jurosPercentual: e.target.value })}
+          />
+        </div>
+        <p className="col-span-2 text-[10px] text-text-muted">
+          Padrão de mercado (editável) — multa de até 2% e juros de 1% ao mês são os valores mais comuns em cobranças
+          comerciais no Brasil; isso é regra federal (Código Civil/CDC), não varia por estado. O Bling não tem um campo
+          próprio pra isso na cobrança — os valores aqui só entram como aviso no texto da parcela (observações da conta
+          a receber), sem cálculo ou cobrança automática. Deixe os dois em branco pra não incluir esse aviso.
         </p>
       </div>
 
