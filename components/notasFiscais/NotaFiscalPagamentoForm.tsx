@@ -352,8 +352,13 @@ export function NotaFiscalPagamentoForm({
               <p className="text-[11px] text-text-muted">Nenhuma parcela informada ainda — opcional, mas é o que gera a cobrança (boleto/Pix/conta a receber) no Bling.</p>
             ) : (
               <div className="space-y-2">
-                {value.parcelas.map((p, idx) => (
-                  <div key={p.tempId} className="rounded-xl border border-border dark:border-border-dark p-3 grid grid-cols-1 sm:grid-cols-[auto_auto_1fr_1fr_auto_auto] gap-2 items-end">
+                {value.parcelas.map((p, idx) => {
+                  const hoje = new Date().toISOString().slice(0, 10)
+                  const vencida = !!p.data && p.data < hoje
+                  const semFormaPagamento = !p.formaPagamentoId
+                  return (
+                  <div key={p.tempId}>
+                  <div className="rounded-xl border border-border dark:border-border-dark p-3 grid grid-cols-1 sm:grid-cols-[auto_auto_1fr_1fr_auto_auto] gap-2 items-end">
                     <div className="w-36">
                       <label className="text-[11px] text-text-muted block mb-1">Vencimento</label>
                       <input
@@ -409,7 +414,21 @@ export function NotaFiscalPagamentoForm({
                       <Trash2 size={15} />
                     </button>
                   </div>
-                ))}
+                  {semFormaPagamento && (
+                    <p className="text-[11px] text-amber-600 mt-1 pl-1">
+                      Sem forma de pagamento essa parcela não vira cobrança no Bling — não vai ter boleto/Pix nem
+                      aparecer na seção Cobrança da nota.
+                    </p>
+                  )}
+                  {vencida && (
+                    <p className="text-[11px] text-amber-600 mt-1 pl-1">
+                      Vencimento já passou ({new Date(p.data + 'T00:00:00').toLocaleDateString('pt-BR')}) — o Bling vai
+                      criar a cobrança já como vencida.
+                    </p>
+                  )}
+                  </div>
+                  )
+                })}
               </div>
             )}
 

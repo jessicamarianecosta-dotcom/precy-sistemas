@@ -10,6 +10,7 @@ import {
   ArrowLeft, AlertTriangle, Loader2, CheckCircle2, Send, FileText, Download, RefreshCw,
 } from 'lucide-react'
 import { CobrancaParcelas } from '@/components/notasFiscais/CobrancaParcelas'
+import { ChaveAcesso } from '@/components/notasFiscais/ChaveAcesso'
 
 interface AvulsaPreviewData {
   invoice: {
@@ -55,6 +56,7 @@ export default function NotaFiscalAvulsaPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notas_fiscais_avulsa_preview', params.invoiceId] })
+      queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
       toast('success', 'Nota enviada para autorização na SEFAZ.')
     },
     onError: (err: Error) => toast('error', err.message),
@@ -68,7 +70,10 @@ export default function NotaFiscalAvulsaPage() {
       return body.invoice
     },
     onSuccess: () => {
+      // Invalida também a listagem (/notas-fiscais) — senão ela fica até 1
+      // min mostrando o status antigo em cache (staleTime do QueryClient).
       queryClient.invalidateQueries({ queryKey: ['notas_fiscais_avulsa_preview', params.invoiceId] })
+      queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
     },
     onError: (err: Error) => toast('error', err.message),
   })
@@ -168,7 +173,7 @@ export default function NotaFiscalAvulsaPage() {
             <div className="border-t border-border dark:border-border-dark pt-3 flex items-center gap-4">
               <span className="text-sm text-success-dark flex items-center gap-1.5"><CheckCircle2 size={15} /> Autorizada</span>
               {invoice.access_key && (
-                <span className="text-xs text-text-muted">Chave: {invoice.access_key}</span>
+                <ChaveAcesso value={invoice.access_key} />
               )}
               {invoice.danfe_url && (
                 <a href={invoice.danfe_url} target="_blank" rel="noopener noreferrer" className="text-primary text-xs flex items-center gap-1">
@@ -194,7 +199,7 @@ export default function NotaFiscalAvulsaPage() {
         </div>
       </div>
 
-      {invoice.bling_invoice_id && <CobrancaParcelas invoiceId={invoice.id} />}
+      {invoice.bling_invoice_id && <CobrancaParcelas invoiceId={invoice.id} totalPadrao={total} />}
     </div>
   )
 }

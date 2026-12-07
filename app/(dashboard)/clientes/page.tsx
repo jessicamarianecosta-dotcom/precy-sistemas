@@ -221,9 +221,11 @@ export default function ClientesPage() {
         zip_code: onlyDigits(d.zip_code) || null,
         cpf_cnpj: d.cpf_cnpj || null,
         contribuinte_icms: d.person_type === 'pj' ? (d.contribuinte_icms || null) : null,
-        // IE só faz sentido quando marcado como "Contribuinte do ICMS" —
-        // ver getMissingFields/inferContribuinte em fieldMapping.ts.
-        inscricao_estadual: d.person_type === 'pj' && d.contribuinte_icms === '1' ? (onlyDigits(d.inscricao_estadual) || null) : null,
+        // IE só é OBRIGATÓRIA quando "Contribuinte do ICMS" (getMissingFields
+        // em fieldMapping.ts), mas pode existir em qualquer situação — igual
+        // ao Bling, uma empresa Isenta ou Não contribuinte ainda pode ter
+        // Inscrição Estadual.
+        inscricao_estadual: d.person_type === 'pj' ? (onlyDigits(d.inscricao_estadual) || null) : null,
       }
       if (editingId) {
         const { error } = await (supabase.from('customers') as any)
@@ -764,16 +766,20 @@ export default function ClientesPage() {
                       Decide se a nota fiscal sai com Inscrição Estadual — errar isso é o que faz a SEFAZ rejeitar com &quot;IE do destinatário não informada&quot;.
                     </p>
                   </Field>
-                  {watch('contribuinte_icms') === '1' && (
-                    <Field label="Inscrição Estadual">
-                      <input
-                        placeholder="Só números"
-                        className="input"
-                        value={watch('inscricao_estadual') ?? ''}
-                        onChange={e => setValue('inscricao_estadual', e.target.value.replace(/\D/g, ''))}
-                      />
-                    </Field>
-                  )}
+                  <Field label={`Inscrição Estadual${watch('contribuinte_icms') === '1' ? '' : ' (opcional)'}`}>
+                    <input
+                      placeholder="Só números"
+                      className="input"
+                      value={watch('inscricao_estadual') ?? ''}
+                      onChange={e => setValue('inscricao_estadual', e.target.value.replace(/\D/g, ''))}
+                    />
+                    {watch('contribuinte_icms') !== '1' && (
+                      <p className="text-[11px] text-text-muted mt-1">
+                        Só é obrigatória quando a situação ao lado é &quot;Contribuinte do ICMS&quot; — mas, igual ao Bling, dá
+                        pra informar mesmo sendo Isento ou Não contribuinte.
+                      </p>
+                    )}
+                  </Field>
                 </div>
               )}
               </>

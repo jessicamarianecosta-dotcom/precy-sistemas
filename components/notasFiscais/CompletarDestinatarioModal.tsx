@@ -114,6 +114,11 @@ export function CompletarDestinatarioModal({
   }
 
   const precisaContribuinte = isPj
+  // IE é obrigatória quando Contribuinte do ICMS (é o que a SEFAZ exige —
+  // "232 - IE do destinatário não informada"), mas o campo fica disponível
+  // pra preencher em qualquer situação: igual ao Bling, uma empresa Isenta
+  // ou Não contribuinte ainda pode ter Inscrição Estadual (ex.: optante do
+  // Simples Nacional sem débito de ICMS, mas com IE ativa no estado).
   const precisaIe = isPj && form.contribuinte_icms === '1'
 
   const saveMutation = useMutation({
@@ -135,7 +140,7 @@ export function CompletarDestinatarioModal({
         state: form.state.trim().toUpperCase() || null,
         ...(isPj ? {
           contribuinte_icms: form.contribuinte_icms || null,
-          inscricao_estadual: form.contribuinte_icms === '1' ? (onlyDigits(form.inscricao_estadual) || null) : null,
+          inscricao_estadual: onlyDigits(form.inscricao_estadual) || null,
         } : {}),
         updated_at: new Date().toISOString(),
       }
@@ -210,17 +215,23 @@ export function CompletarDestinatarioModal({
                   Decide se a nota sai com Inscrição Estadual — errar isso é o que faz a SEFAZ rejeitar com &quot;IE do destinatário não informada&quot;.
                 </p>
               </div>
-              {precisaIe && (
-                <div>
-                  <FieldLabel>Inscrição Estadual</FieldLabel>
-                  <input
-                    placeholder="Só números"
-                    className="input"
-                    value={form.inscricao_estadual}
-                    onChange={e => set('inscricao_estadual', e.target.value.replace(/\D/g, ''))}
-                  />
-                </div>
-              )}
+              <div>
+                <FieldLabel>
+                  Inscrição Estadual{!precisaIe && <span className="text-text-muted font-normal"> (opcional)</span>}
+                </FieldLabel>
+                <input
+                  placeholder="Só números"
+                  className="input"
+                  value={form.inscricao_estadual}
+                  onChange={e => set('inscricao_estadual', e.target.value.replace(/\D/g, ''))}
+                />
+                {!precisaIe && (
+                  <p className="text-[11px] text-text-muted mt-1">
+                    Só é obrigatória quando a situação acima é &quot;Contribuinte do ICMS&quot; — mas, igual ao Bling, dá pra
+                    informar mesmo sendo Isento ou Não contribuinte.
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
