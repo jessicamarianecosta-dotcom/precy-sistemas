@@ -148,7 +148,7 @@ function buildBody(data: ReportData): string {
     const bySt: Record<string,{count:number;val:number}> = {}
     orders.forEach(o=>{ if(!bySt[o.status]) bySt[o.status]={count:0,val:0}; bySt[o.status].count++; bySt[o.status].val+=Number(o.total) })
     const STCOLOR: Record<string,string> = {pending:'#F59E0B',production:'#3B82F6',ready:'#10B981',delivered:'#8B6C4F'}
-    const orderRows = [...orders].sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??'')).slice(0,30).map(o=>[
+    const orderRows = [...orders].sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??'')).map(o=>[
       X(o.order_number??'—'),
       X((o.customers as any)?.name??'—'),
       X(o.service_name??'—'),
