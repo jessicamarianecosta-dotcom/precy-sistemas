@@ -104,7 +104,7 @@ function buildBody(data: ReportData): string {
     const catRows = Object.entries(cats).sort((a,b)=>b[1]-a[1]).slice(0,8)
 
     // Tabela últimas transações
-    const txRows = [...real].sort((a,b)=>(b.date??'').localeCompare(a.date??'')).slice(0,25).map(t=>[
+    const txRows = [...real].sort((a,b)=>(b.date??'').localeCompare(a.date??'')).map(t=>[
       X(t.date?.slice(0,10)??''),
       X(t.description||(t.type==='income'?'Receita':'Despesa')),
       X(t.category??''),
@@ -175,7 +175,7 @@ function buildBody(data: ReportData): string {
   if(tab==='clientes') {
     const byClient: Record<string,{count:number;total:number}> = {}
     orders.forEach(o=>{ const n=(o.customers as any)?.name??'Sem cliente'; if(!byClient[n]) byClient[n]={count:0,total:0}; byClient[n].count++; byClient[n].total+=Number(o.total) })
-    const top = Object.entries(byClient).sort((a,b)=>b[1].total-a[1].total).slice(0,15)
+    const top = Object.entries(byClient).sort((a,b)=>b[1].total-a[1].total)
     const cRows = top.map(([name,{count,total}])=>[
       X(name), N(count), `<strong>${R(total)}</strong>`, R(count>0?total/count:0),
     ])
@@ -200,7 +200,7 @@ function buildBody(data: ReportData): string {
       margin:Number(p.total_cost)>0?((Number(p.final_price)-Number(p.total_cost))/Number(p.final_price)*100):0,
     })).sort((a,b)=>b.margin-a.margin)
     const avgM = wm.length>0?wm.reduce((s,p)=>s+p.margin,0)/wm.length:0
-    const pRows = wm.slice(0,25).map(p=>[
+    const pRows = wm.map(p=>[
       X(p.name),R(p.price),R(p.cost),
       `<span style="color:${p.margin>=40?'#166534':p.margin>=20?'#8B6C4F':'#b91c1c'};font-weight:700;">${p.margin.toFixed(1)}%</span>`,
       badge(p.margin>=40?'Alta margem':p.margin>=20?'Boa margem':'Baixa margem',
@@ -226,7 +226,7 @@ function buildBody(data: ReportData): string {
     const warn = inventory.filter(i=>i.status==='warning')
     const ok   = inventory.filter(i=>i.status==='healthy')
     const cost = inventory.reduce((s,i)=>s+Number(i.cost_per_unit)*Number(i.quantity),0)
-    const invRows = [...inventory].sort((a,b)=>(a.name??'').localeCompare(b.name??'')).slice(0,30).map(i=>[
+    const invRows = [...inventory].sort((a,b)=>(a.name??'').localeCompare(b.name??'')).map(i=>[
       X(i.name),X(i.category??'—'),
       `<span style="color:${i.status==='critical'?'#b91c1c':i.status==='warning'?'#a16207':'#166534'};font-weight:600;">${N(i.quantity)} ${X(i.unit??'')}</span>`,
       `${N(i.minimum_quantity)} ${X(i.unit??'')}`,R(i.cost_per_unit),
@@ -263,7 +263,7 @@ function buildBody(data: ReportData): string {
     const SC: Record<string,string> = {draft:'#9CA3AF',sent:'#3B82F6',approved:'#10B981',rejected:'#EF4444',converted:'#8B6C4F'}
     const bySt: Record<string,{count:number;val:number}> = {}
     budgets.forEach(b=>{ if(!bySt[b.status]) bySt[b.status]={count:0,val:0}; bySt[b.status].count++; bySt[b.status].val+=Number(b.total) })
-    const bRows = [...budgets].sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??'')).slice(0,25).map(b=>[
+    const bRows = [...budgets].sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??'')).map(b=>[
       X((b.customers as any)?.name??'—'),
       badge(SL[b.status]??b.status,SC[b.status]+'22',SC[b.status]),
       `<strong>${R(b.total)}</strong>`,
