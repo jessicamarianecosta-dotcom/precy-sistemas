@@ -207,3 +207,17 @@ export async function criarContaReceberNoBling(accessToken: string, body: Record
 export async function consultarContaReceberNoBling(accessToken: string, contaReceberId: string) {
   return blingRequest(accessToken, `/contas/receber/${encodeURIComponent(contaReceberId)}`, { method: 'GET' })
 }
+
+/**
+ * `situacao` da CONTA A RECEBER (não confundir com `SITUACAO_NFE_LABELS`
+ * acima — são enums de recursos diferentes da API do Bling, e a página de
+ * referência interativa não lista o significado de cada código desse
+ * campo). Mapeamento abaixo é o que uma integração financeira de
+ * terceiros documenta publicamente para o Bling (não confirmado na doc
+ * oficial do Bling): 1 em aberto, 2 recebido, 3 parcialmente recebido,
+ * 5 cancelado. Usamos só o código 2 como "pago" (ver cobrancaSync.ts) —
+ * é o único que dispara o alerta de boleto pago, e o código em si (não a
+ * tradução) é sempre o que fica salvo em `fiscal_invoice_installments.situacao`,
+ * então um código fora dessa lista nunca quebra nada, só não vira alerta.
+ */
+export const SITUACAO_CONTA_RECEBER_PAGA = '2'

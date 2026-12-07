@@ -52,6 +52,8 @@ interface Customer {
   cnae:                string | null
   registration_status: string | null
   opening_date:        string | null
+  inscricao_estadual:  string | null
+  contribuinte_icms:   string | null
 }
 
 /* ─── Schema ─── */
@@ -72,6 +74,12 @@ const customerSchema = z.object({
   ibge_code:    z.string().optional(),
   cnae:         z.string().optional(),
   registration_status: z.string().optional(),
+  inscricao_estadual: z.string().optional(),
+  // '1' Contribuinte do ICMS / '2' Isento / '9' Não contribuinte — ver
+  // inferContribuinte em lib/notasFiscais/fieldMapping.ts. Vazio = ainda
+  // não informado (bloqueia a emissão de nota fiscal pra esse cliente,
+  // ver getMissingFields).
+  contribuinte_icms: z.enum(['1', '2', '9']).optional().or(z.literal('')),
   notes:        z.string().optional(),
 })
 type CustomerForm = z.infer<typeof customerSchema>
@@ -208,7 +216,15 @@ export default function ClientesPage() {
       // Duplicidade de CPF/CNPJ por empresa (tenant) é garantida por índice único
       // no banco (idx_customers_company_document_unique) — erro 23505 é mapeado
       // abaixo para uma mensagem amigável.
-      const payload = { ...d, zip_code: onlyDigits(d.zip_code) || null, cpf_cnpj: d.cpf_cnpj || null }
+      const payload = {
+        ...d,
+        zip_code: onlyDigits(d.zip_code) || null,
+        cpf_cnpj: d.cpf_cnpj || null,
+        contribuinte_icms: d.person_type === 'pj' ? (d.contribuinte_icms || null) : null,
+        // IE só faz sentido quando marcado como "Contribuinte do ICMS" —
+        // ver getMissingFields/inferContribuinte em fieldMapping.ts.
+        inscricao_estadual: d.person_type === 'pj' && d.contribuinte_icms === '1' ? (onlyDigits(d.inscricao_estadual) || null) : null,
+      }
       if (editingId) {
         const { error } = await (supabase.from('customers') as any)
           .update({ ...payload, updated_at: new Date().toISOString() })
@@ -298,6 +314,8 @@ export default function ClientesPage() {
       ibge_code:    c.ibge_code ?? '',
       cnae:         c.cnae ?? '',
       registration_status: c.registration_status ?? '',
+      inscricao_estadual: c.inscricao_estadual ?? '',
+      contribuinte_icms: (c.contribuinte_icms as '1' | '2' | '9' | '') ?? '',
       notes:        c.notes    ?? '',
     })
     setShowModal(true)
@@ -731,6 +749,32 @@ export default function ClientesPage() {
                     onChange={e => setValue('cpf_cnpj', formatCpf(e.target.value))}
                   />
                 </Field>
+              )}
+
+              {personType === 'pj' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="Situação perante o ICMS">
+                    <select className="input" {...register('contribuinte_icms')}>
+                      <option value="">Selecione...</option>
+                      <option value="1">Contribuinte do ICMS</option>
+                      <option value="2">Contribuinte isento</option>
+                      <option value="9">Não contribuinte</option>
+                    </select>
+                    <p className="text-[11px] text-text-muted mt-1">
+                      Decide se a nota fiscal sai com Inscrição Estadual — errar isso é o que faz a SEFAZ rejeitar com &quot;IE do destinatário não informada&quot;.
+                    </p>
+                  </Field>
+                  {watch('contribuinte_icms') === '1' && (
+                    <Field label="Inscrição Estadual">
+                      <input
+                        placeholder="Só números"
+                        className="input"
+                        value={watch('inscricao_estadual') ?? ''}
+                        onChange={e => setValue('inscricao_estadual', e.target.value.replace(/\D/g, ''))}
+                      />
+                    </Field>
+                  )}
+                </div>
               )}
               </>
               )}

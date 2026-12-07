@@ -15,8 +15,11 @@
  */
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, FileText, QrCode, AlertCircle } from 'lucide-react'
+import { Loader2, RefreshCw, FileText, QrCode, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils/format'
+
+/** Código de situação "recebido" da conta a receber — ver SITUACAO_CONTA_RECEBER_PAGA em lib/notasFiscais/blingClient.ts. */
+const SITUACAO_PAGA = '2'
 
 interface Parcela {
   id: string
@@ -29,6 +32,7 @@ interface Parcela {
   link_qrcode_pix: string | null
   situacao: string | null
   error_message: string | null
+  paid_at: string | null
 }
 
 export function CobrancaParcelas({ invoiceId }: { invoiceId: string }) {
@@ -88,10 +92,17 @@ export function CobrancaParcelas({ invoiceId }: { invoiceId: string }) {
                 <p className="text-text-primary dark:text-stone-100 font-medium">
                   {formatCurrency(p.valor)} — vence {new Date(`${p.vencimento}T00:00:00`).toLocaleDateString('pt-BR')}
                 </p>
-                <p className="text-text-muted mt-0.5">
-                  {p.forma_pagamento_nome ?? 'Forma de pagamento não identificada'}
-                  {p.categoria_nome ? ` · ${p.categoria_nome}` : ''}
-                  {p.situacao ? ` · situação Bling: ${p.situacao}` : ''}
+                <p className="text-text-muted mt-0.5 flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    {p.forma_pagamento_nome ?? 'Forma de pagamento não identificada'}
+                    {p.categoria_nome ? ` · ${p.categoria_nome}` : ''}
+                    {p.situacao && p.situacao !== SITUACAO_PAGA ? ` · situação Bling: ${p.situacao}` : ''}
+                  </span>
+                  {p.situacao === SITUACAO_PAGA && (
+                    <span className="inline-flex items-center gap-1 text-success font-medium">
+                      <CheckCircle2 size={11} /> Pago
+                    </span>
+                  )}
                 </p>
                 {p.error_message && <p className="text-error mt-0.5">{p.error_message}</p>}
                 {!p.bling_conta_receber_id && !p.error_message && (

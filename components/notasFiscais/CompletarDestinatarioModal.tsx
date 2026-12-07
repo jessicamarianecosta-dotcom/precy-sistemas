@@ -33,6 +33,8 @@ export interface DestinatarioFiscalEditavel {
   neighborhood?: string | null
   city?: string | null
   state?: string | null
+  inscricao_estadual?: string | null
+  contribuinte_icms?: string | null
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
@@ -67,6 +69,11 @@ export function CompletarDestinatarioModal({
     neighborhood: customer.neighborhood ?? '',
     city: customer.city ?? '',
     state: customer.state ?? '',
+    // '1' Contribuinte do ICMS / '2' Isento / '9' Não contribuinte — ver
+    // inferContribuinte em lib/notasFiscais/fieldMapping.ts. Só relevante
+    // pra Pessoa Jurídica (PF é sempre "não contribuinte", sem pergunta).
+    contribuinte_icms: customer.contribuinte_icms ?? '',
+    inscricao_estadual: customer.inscricao_estadual ?? '',
   })
 
   function set<K extends keyof typeof form>(key: K, value: string) {
@@ -106,8 +113,17 @@ export function CompletarDestinatarioModal({
     }
   }
 
+  const precisaContribuinte = isPj
+  const precisaIe = isPj && form.contribuinte_icms === '1'
+
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (precisaContribuinte && !form.contribuinte_icms) {
+        throw new Error('Selecione a situação do cliente perante o ICMS.')
+      }
+      if (precisaIe && !form.inscricao_estadual.trim()) {
+        throw new Error('Informe a Inscrição Estadual (ou mude a situação pra Isento/Não contribuinte).')
+      }
       const payload = {
         cpf_cnpj: onlyDigits(form.cpf_cnpj) || null,
         zip_code: onlyDigits(form.zip_code) || null,
@@ -117,6 +133,10 @@ export function CompletarDestinatarioModal({
         neighborhood: form.neighborhood.trim() || null,
         city: form.city.trim() || null,
         state: form.state.trim().toUpperCase() || null,
+        ...(isPj ? {
+          contribuinte_icms: form.contribuinte_icms || null,
+          inscricao_estadual: form.contribuinte_icms === '1' ? (onlyDigits(form.inscricao_estadual) || null) : null,
+        } : {}),
         updated_at: new Date().toISOString(),
       }
       const { error } = await (supabase.from('customers') as any).update(payload).eq('id', customer.id)
@@ -171,6 +191,38 @@ export function CompletarDestinatarioModal({
               )}
             </div>
           </div>
+
+          {isPj && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <FieldLabel>Situação perante o ICMS</FieldLabel>
+                <select
+                  className="input"
+                  value={form.contribuinte_icms}
+                  onChange={e => set('contribuinte_icms', e.target.value)}
+                >
+                  <option value="">Selecione...</option>
+                  <option value="1">Contribuinte do ICMS</option>
+                  <option value="2">Contribuinte isento</option>
+                  <option value="9">Não contribuinte</option>
+                </select>
+                <p className="text-[11px] text-text-muted mt-1">
+                  Decide se a nota sai com Inscrição Estadual — errar isso é o que faz a SEFAZ rejeitar com &quot;IE do destinatário não informada&quot;.
+                </p>
+              </div>
+              {precisaIe && (
+                <div>
+                  <FieldLabel>Inscrição Estadual</FieldLabel>
+                  <input
+                    placeholder="Só números"
+                    className="input"
+                    value={form.inscricao_estadual}
+                    onChange={e => set('inscricao_estadual', e.target.value.replace(/\D/g, ''))}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

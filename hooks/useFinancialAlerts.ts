@@ -163,7 +163,42 @@ export function useFinancialAlerts() {
         }
       }
 
-      /* ── 6. Estoque crítico (reaproveita lógica já usada no dashboard) ── */
+      /* ── 6. Boletos/Pix de nota fiscal pagos recentemente ──
+       * O Bling não tem webhook de "conta a receber paga" (só
+       * pedido/produto/estoque/nota fiscal — ver cobrancaSync.ts), então
+       * isso é descoberto por consulta ativa (cron 1x/dia +
+       * refresh ao abrir a tela da nota) e fica marcado em
+       * `fiscal_invoice_installments.paid_at`. Mostra por alguns dias
+       * depois de pago (mesmo espírito dos demais alertas — não é uma
+       * "caixa de entrada" com estado de lido/não lido, só desaparece
+       * sozinho com o tempo). */
+      const tresDiasAtras = format(addDays(new Date(), -3), 'yyyy-MM-dd')
+      const { data: boletosPagos } = await (supabase.from('fiscal_invoice_installments') as any)
+        .select('id, valor, paid_at, fiscal_invoices(id, order_id, origin, avulsa_numero, orders(order_number), customers(name))')
+        .eq('company_id', companyId!)
+        .gte('paid_at', tresDiasAtras)
+        .order('paid_at', { ascending: false })
+        .limit(5)
+
+      for (const parcela of (boletosPagos ?? []) as any[]) {
+        const invoice = parcela.fiscal_invoices
+        const clienteNome = invoice?.customers?.name ?? 'cliente'
+        const referencia = invoice?.origin === 'pedido'
+          ? `pedido ${invoice?.orders?.order_number ?? ''}`.trim()
+          : `nota avulsa${invoice?.avulsa_numero ? ` #${invoice.avulsa_numero}` : ''}`
+        const href = invoice?.origin === 'pedido'
+          ? `/notas-fiscais/${invoice.order_id}`
+          : `/notas-fiscais/avulsa/${invoice.id}`
+        alerts.push({
+          id: `boleto-pago-${parcela.id}`,
+          severity: 'success',
+          title: 'Boleto pago',
+          message: `${clienteNome} pagou R$ ${Number(parcela.valor).toFixed(2).replace('.', ',')} — ${referencia}.`,
+          href,
+        })
+      }
+
+      /* ── 7. Estoque crítico (reaproveita lógica já usada no dashboard) ── */
       const { data: criticalStock } = await (supabase.from('inventory') as any)
         .select('id, name, quantity, minimum_quantity')
         .eq('company_id', companyId!)
