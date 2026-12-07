@@ -13,6 +13,8 @@ import {
 import { CompletarDestinatarioModal, type DestinatarioFiscalEditavel } from '@/components/notasFiscais/CompletarDestinatarioModal'
 import { EditarNcmInline } from '@/components/notasFiscais/EditarNcmInline'
 import { NotaFiscalExtrasForm, criarNfeExtrasPadrao, extrasParaPayload, type NfeExtrasState } from '@/components/notasFiscais/NotaFiscalExtrasForm'
+import { NotaFiscalPagamentoForm, criarPagamentoPadrao, pagamentoParaPayloadNfe, pagamentoParaDetalheServidor, type NfePagamentoState } from '@/components/notasFiscais/NotaFiscalPagamentoForm'
+import { NotaFiscalLogisticaForm, criarLogisticaPadrao, logisticaParaPayload, type NfeLogisticaState } from '@/components/notasFiscais/NotaFiscalLogisticaForm'
 
 interface MissingField {
   field: string
@@ -44,6 +46,8 @@ export default function NotaFiscalPedidoPage() {
   const [naturezaOperacao, setNaturezaOperacao] = useState('Venda de mercadoria')
   const [showClienteModal, setShowClienteModal] = useState(false)
   const [extras, setExtras] = useState<NfeExtrasState>(criarNfeExtrasPadrao())
+  const [pagamento, setPagamento] = useState<NfePagamentoState>(criarPagamentoPadrao())
+  const [logistica, setLogistica] = useState<NfeLogisticaState>(criarLogisticaPadrao())
 
   const { data, isLoading } = useQuery<PreviewData>({
     queryKey: ['notas_fiscais_preview', params.orderId],
@@ -56,10 +60,19 @@ export default function NotaFiscalPedidoPage() {
 
   const criarMutation = useMutation({
     mutationFn: async () => {
+      const logisticaPayload = logisticaParaPayload(logistica)
       const res = await fetch(`/api/notas-fiscais/pedido/${params.orderId}/criar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ naturezaOperacao, extras: extrasParaPayload(extras) }),
+        body: JSON.stringify({
+          naturezaOperacao,
+          extras: {
+            ...extrasParaPayload(extras),
+            parcelas: pagamentoParaPayloadNfe(pagamento),
+            ...logisticaPayload,
+          },
+          pagamentoDetalhe: pagamentoParaDetalheServidor(pagamento),
+        }),
       })
       const body = await res.json()
       if (!res.ok) throw new Error(body?.error || 'Falha ao criar a nota no Bling')
@@ -293,7 +306,11 @@ export default function NotaFiscalPedidoPage() {
       </div>
 
       {!existingInvoice && (
-        <NotaFiscalExtrasForm value={extras} onChange={setExtras} />
+        <>
+          <NotaFiscalPagamentoForm value={pagamento} onChange={setPagamento} total={order.total} />
+          <NotaFiscalLogisticaForm value={logistica} onChange={setLogistica} />
+          <NotaFiscalExtrasForm value={extras} onChange={setExtras} hideParcelas />
+        </>
       )}
 
       {showClienteModal && customer && (

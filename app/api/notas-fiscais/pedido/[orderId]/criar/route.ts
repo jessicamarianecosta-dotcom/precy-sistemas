@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { getActiveBlingAccessToken } from '@/lib/notasFiscais/blingConnection'
 import { criarNfeNoBling, consultarNfeNoBling, buscarNaturezasOperacao, SITUACAO_NFE_LABELS, BlingApiError } from '@/lib/notasFiscais/blingClient'
 import { buildNfePayload, getMissingFields, type NfeExtraFields } from '@/lib/notasFiscais/fieldMapping'
+import { criarContasReceberDasParcelas, type ParcelaPagamentoInput } from '@/lib/notasFiscais/pagamento'
 
 /**
  * `naturezaOperacao` da NF-e é `{ id }`, referenciando um registro já
@@ -53,6 +54,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
   const body = await req.json().catch(() => ({}))
   const naturezaOperacao: string = body?.naturezaOperacao || 'Venda de mercadoria'
   const extras: NfeExtraFields | undefined = body?.extras
+  // Detalhe completo das parcelas (inclui categoria financeira, que não
+  // existe no payload da própria NF-e — ver lib/notasFiscais/pagamento.ts)
+  // usado só para criar as contas a receber DEPOIS da nota, não para o
+  // payload da NF-e em si (isso já vem em extras.parcelas). Mesmo fluxo da
+  // nota avulsa (app/api/notas-fiscais/avulsa/route.ts).
+  const pagamentoDetalhe: ParcelaPagamentoInput[] = Array.isArray(body?.pagamentoDetalhe) ? body.pagamentoDetalhe : []
 
   const { data: order, error: orderErr } = await (supabaseAdmin.from('orders') as any)
     .select('id, order_number, customer_id, customer:customers(*)')
@@ -185,6 +192,42 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ord
       .single()
 
     if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 })
+
+    // Nota criada com sucesso — agora, sem bloquear a resposta por isso,
+    // cria a conta a receber de cada parcela com forma de pagamento
+    // escolhida (é essa chamada, não a NF-e em si, que gera boleto/Pix —
+    // ver lib/notasFiscais/pagamento.ts). Falha aqui nunca desfaz nem
+    // marca a nota como erro: ela já existe de verdade no Bling. Mesmo
+    // fluxo da nota avulsa (app/api/notas-fiscais/avulsa/route.ts).
+    if (pagamentoDetalhe.length > 0) {
+      try {
+        const resultados = await criarContasReceberDasParcelas({
+          accessToken,
+          companyId: auth.companyId,
+          customer: order.customer,
+          parcelas: pagamentoDetalhe,
+          historicoBase: `NF-e pedido #${order.order_number}`,
+        })
+        if (resultados.length > 0) {
+          await (supabaseAdmin.from('fiscal_invoice_installments') as any).insert(
+            resultados.map(r => ({
+              company_id: auth.companyId,
+              fiscal_invoice_id: invoiceId,
+              vencimento: r.vencimento,
+              valor: r.valor,
+              forma_pagamento_id: r.formaPagamentoId != null ? String(r.formaPagamentoId) : null,
+              categoria_id: r.categoriaId != null ? String(r.categoriaId) : null,
+              bling_conta_receber_id: r.blingContaReceberId != null ? String(r.blingContaReceberId) : null,
+              error_message: r.errorMessage,
+            }))
+          )
+        }
+      } catch {
+        // Nunca deixa uma falha na criação das contas a receber derrubar
+        // a resposta de sucesso da criação da nota (já concluída acima).
+      }
+    }
+
     return NextResponse.json({ invoice: updated })
   } catch (err) {
     const message = err instanceof BlingApiError
