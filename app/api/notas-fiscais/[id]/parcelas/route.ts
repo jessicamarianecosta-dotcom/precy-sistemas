@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireNotasFiscaisAccess } from '@/lib/notasFiscais/server-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { getActiveBlingAccessToken } from '@/lib/notasFiscais/blingConnection'
-import { atualizarLinksDasParcelas } from '@/lib/notasFiscais/pagamento'
+import { atualizarLinksDasParcelas, criarContasReceberDasParcelas, type ParcelaPagamentoInput } from '@/lib/notasFiscais/pagamento'
 import { SITUACAO_CONTA_RECEBER_PAGA } from '@/lib/notasFiscais/blingClient'
 
 /**
@@ -83,4 +83,111 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }))
 
   return NextResponse.json({ parcelas: parcelasAtualizadas })
+}
+
+/**
+ * POST /api/notas-fiscais/[id]/parcelas
+ *
+ * Gera a cobrança (conta a receber/boleto/Pix no Bling) pra uma nota que
+ * já foi criada mas ficou sem nenhuma parcela — caso real: a seção
+ * "Pagamento" só manda a parcela pra frente se ela tiver forma de
+ * pagamento escolhida (ver pagamentoParaDetalheServidor em
+ * NotaFiscalPagamentoForm.tsx); sem isso, a parcela é descartada em
+ * silêncio e a nota fica sem nenhuma cobrança associada, sem nenhum aviso
+ * na hora. Essa rota é o jeito de corrigir isso depois, sem precisar
+ * recriar a nota (que já foi enviada/autorizada na SEFAZ). Mesma lógica
+ * de app/api/notas-fiscais/pedido/[orderId]/criar/route.ts e
+ * app/api/notas-fiscais/avulsa/route.ts, só que depois da nota já existir.
+ */
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireNotasFiscaisAccess()
+  if (!auth.ok) return auth.response
+
+  const { id: invoiceId } = await params
+  const body = await req.json().catch(() => null)
+  const parcelasInput: unknown = body?.parcelas
+  if (!Array.isArray(parcelasInput) || parcelasInput.length === 0) {
+    return NextResponse.json({ error: 'Informe ao menos uma parcela' }, { status: 400 })
+  }
+
+  const parcelas: ParcelaPagamentoInput[] = []
+  for (const p of parcelasInput) {
+    const data = typeof p?.data === 'string' ? p.data : ''
+    const valor = Number(p?.valor)
+    const formaPagamentoId = Number(p?.formaPagamentoId)
+    if (!data || !(valor > 0) || !formaPagamentoId) {
+      return NextResponse.json({ error: 'Cada parcela precisa de vencimento, valor e forma de pagamento' }, { status: 400 })
+    }
+    parcelas.push({
+      data,
+      valor,
+      formaPagamentoId,
+      categoriaId: p?.categoriaId ? Number(p.categoriaId) : undefined,
+      observacoes: typeof p?.observacoes === 'string' ? p.observacoes : undefined,
+    })
+  }
+
+  const { data: invoice, error: invoiceErr } = await (supabaseAdmin.from('fiscal_invoices') as any)
+    .select('id, status, customer_id, order_id, avulsa_numero, order:orders(order_number), customer:customers(*)')
+    .eq('id', invoiceId)
+    .eq('company_id', auth.companyId)
+    .maybeSingle()
+  if (invoiceErr) return NextResponse.json({ error: invoiceErr.message }, { status: 500 })
+  if (!invoice) return NextResponse.json({ error: 'Nota fiscal não encontrada' }, { status: 404 })
+  if (['rejeitada', 'cancelada'].includes(invoice.status)) {
+    return NextResponse.json({ error: 'Essa nota foi rejeitada/cancelada — não dá pra criar cobrança pra ela.' }, { status: 400 })
+  }
+  if (!invoice.customer) {
+    return NextResponse.json({ error: 'Nota fiscal sem cliente associado' }, { status: 400 })
+  }
+
+  const accessToken = await getActiveBlingAccessToken(auth.companyId)
+  if (!accessToken) {
+    return NextResponse.json({ error: 'Conecte sua conta Bling antes de gerar a cobrança' }, { status: 400 })
+  }
+
+  const historicoBase = invoice.order
+    ? `NF-e pedido #${invoice.order.order_number}`
+    : `NF-e avulsa${invoice.avulsa_numero ? ` #${invoice.avulsa_numero}` : ''}`
+
+  const resultados = await criarContasReceberDasParcelas({
+    accessToken,
+    companyId: auth.companyId,
+    customer: invoice.customer,
+    parcelas,
+    historicoBase,
+  })
+
+  if (resultados.length === 0) {
+    return NextResponse.json({ error: 'Nenhuma parcela válida (forma de pagamento é obrigatória)' }, { status: 400 })
+  }
+
+  const { data: inseridas, error: insertErr } = await (supabaseAdmin.from('fiscal_invoice_installments') as any)
+    .insert(resultados.map(r => ({
+      company_id: auth.companyId,
+      fiscal_invoice_id: invoiceId,
+      vencimento: r.vencimento,
+      valor: r.valor,
+      forma_pagamento_id: r.formaPagamentoId != null ? String(r.formaPagamentoId) : null,
+      forma_pagamento_nome: r.formaPagamentoNome,
+      categoria_id: r.categoriaId != null ? String(r.categoriaId) : null,
+      categoria_nome: r.categoriaNome,
+      bling_conta_receber_id: r.blingContaReceberId != null ? String(r.blingContaReceberId) : null,
+      link_boleto: r.linkBoleto,
+      link_qrcode_pix: r.linkQRCodePix,
+      situacao: r.situacao,
+      error_message: r.errorMessage,
+    })))
+    .select('*')
+  if (insertErr) return NextResponse.json({ error: insertErr.message }, { status: 500 })
+
+  const falhas = resultados.filter(r => r.errorMessage)
+  if (falhas.length > 0) {
+    return NextResponse.json(
+      { parcelas: inseridas, error: `${falhas.length} de ${resultados.length} parcela(s) falharam: ${falhas[0].errorMessage}` },
+      { status: 207 },
+    )
+  }
+
+  return NextResponse.json({ parcelas: inseridas })
 }

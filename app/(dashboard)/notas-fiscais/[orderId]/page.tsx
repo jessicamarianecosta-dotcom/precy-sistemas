@@ -10,6 +10,7 @@ import { useState } from 'react'
 import {
   ArrowLeft, AlertTriangle, Loader2, CheckCircle2, Send, FileText, Download, RefreshCw, Pencil,
 } from 'lucide-react'
+import { ChaveAcesso } from '@/components/notasFiscais/ChaveAcesso'
 import { CompletarDestinatarioModal, type DestinatarioFiscalEditavel } from '@/components/notasFiscais/CompletarDestinatarioModal'
 import { EditarNcmInline } from '@/components/notasFiscais/EditarNcmInline'
 import { NotaFiscalExtrasForm, criarNfeExtrasPadrao, extrasParaPayload, type NfeExtrasState } from '@/components/notasFiscais/NotaFiscalExtrasForm'
@@ -82,6 +83,7 @@ export default function NotaFiscalPedidoPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notas_fiscais_preview', params.orderId] })
+      queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
       toast('success', 'Nota criada como rascunho no Bling. Revise e confirme o envio.')
     },
     onError: (err: Error) => toast('error', err.message),
@@ -96,6 +98,7 @@ export default function NotaFiscalPedidoPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notas_fiscais_preview', params.orderId] })
+      queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
       toast('success', 'Nota enviada para autorização na SEFAZ.')
     },
     onError: (err: Error) => toast('error', err.message),
@@ -109,7 +112,11 @@ export default function NotaFiscalPedidoPage() {
       return body.invoice
     },
     onSuccess: () => {
+      // Também invalida a listagem (/notas-fiscais) — sem isso, voltar pra lá
+      // mostra o status antigo em cache por até 1 min (staleTime do
+      // QueryClient), mesmo já tendo acabado de atualizar aqui.
       queryClient.invalidateQueries({ queryKey: ['notas_fiscais_preview', params.orderId] })
+      queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
     },
     onError: (err: Error) => toast('error', err.message),
   })
@@ -287,9 +294,7 @@ export default function NotaFiscalPedidoPage() {
             {existingInvoice.status === 'autorizada' && (
               <div className="border-t border-border dark:border-border-dark pt-3 flex items-center gap-4">
                 <span className="text-sm text-success-dark flex items-center gap-1.5"><CheckCircle2 size={15} /> Autorizada</span>
-                {existingInvoice.access_key && (
-                  <span className="text-xs text-text-muted">Chave: {existingInvoice.access_key}</span>
-                )}
+                {existingInvoice.access_key && <ChaveAcesso value={existingInvoice.access_key} />}
                 {existingInvoice.danfe_url && (
                   <a href={existingInvoice.danfe_url} target="_blank" rel="noopener noreferrer" className="text-primary text-xs flex items-center gap-1">
                     <FileText size={12} /> DANFE
@@ -315,7 +320,7 @@ export default function NotaFiscalPedidoPage() {
         </>
       )}
 
-      {existingInvoice?.bling_invoice_id && <CobrancaParcelas invoiceId={existingInvoice.id} />}
+      {existingInvoice?.bling_invoice_id && <CobrancaParcelas invoiceId={existingInvoice.id} totalPadrao={order.total} />}
 
       {showClienteModal && customer && (
         <CompletarDestinatarioModal

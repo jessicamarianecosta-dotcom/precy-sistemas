@@ -10,13 +10,21 @@
  * tela re-consulta sozinha ao carregar — e de novo a cada "Atualizar
  * cobrança" — qualquer parcela que já tenha conta a receber no Bling mas
  * ainda não tenha link nenhum (ver GET /api/notas-fiscais/[id]/parcelas).
- * Parcela sem forma de pagamento nunca teve conta a receber criada (ver
- * criarContasReceberDasParcelas) e não aparece aqui.
+ *
+ * Nota sem NENHUMA parcela acontece sempre que a seção "Pagamento" foi
+ * deixada sem forma de pagamento escolhida — a parcela é descartada em
+ * silêncio nessa hora (ver pagamentoParaDetalheServidor), sem nenhum aviso
+ * na tela de criação. Pra não deixar a nota sem jeito de gerar boleto/Pix
+ * depois (já que ela pode já estar autorizada na SEFAZ, sem como refazer),
+ * esse card mostra, nesse caso, um formulário mínimo que cria a cobrança
+ * agora via POST /api/notas-fiscais/[id]/parcelas.
  */
 
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, RefreshCw, FileText, QrCode, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { useState } from 'react'
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
+import { Loader2, RefreshCw, FileText, QrCode, AlertCircle, CheckCircle2, Plus } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils/format'
+import { useToast } from '@/components/ui/Toaster'
 
 /** Código de situação "recebido" da conta a receber — ver SITUACAO_CONTA_RECEBER_PAGA em lib/notasFiscais/blingClient.ts. */
 const SITUACAO_PAGA = '2'
@@ -35,7 +43,89 @@ interface Parcela {
   paid_at: string | null
 }
 
-export function CobrancaParcelas({ invoiceId }: { invoiceId: string }) {
+interface FormaPagamento { id: number; descricao: string }
+
+function NovaCobrancaForm({ invoiceId, totalPadrao, onCriada }: { invoiceId: string; totalPadrao?: number; onCriada: () => void }) {
+  const { toast } = useToast()
+  const hoje = new Date().toISOString().slice(0, 10)
+  const [vencimento, setVencimento] = useState(hoje)
+  const [valor, setValor] = useState(totalPadrao ? String(totalPadrao) : '')
+  const [formaPagamentoId, setFormaPagamentoId] = useState('')
+
+  const { data: cadastros, isLoading: carregandoFormas } = useQuery<{ formasPagamento: FormaPagamento[] }>({
+    queryKey: ['notas_fiscais_cadastros_bling'],
+    queryFn: async () => {
+      const res = await fetch('/api/notas-fiscais/cadastros-bling')
+      const body = await res.json()
+      if (!res.ok) throw new Error(body?.error || 'Falha ao buscar formas de pagamento no Bling')
+      return body
+    },
+    retry: false,
+  })
+
+  const criarMutation = useMutation({
+    mutationFn: async () => {
+      if (!formaPagamentoId) throw new Error('Selecione a forma de pagamento')
+      if (!(Number(valor) > 0)) throw new Error('Informe um valor válido')
+      const res = await fetch(`/api/notas-fiscais/${invoiceId}/parcelas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parcelas: [{ data: vencimento, valor: Number(valor), formaPagamentoId: Number(formaPagamentoId) }] }),
+      })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body?.error || 'Falha ao gerar a cobrança')
+      return body
+    },
+    onSuccess: () => {
+      toast('success', 'Cobrança gerada no Bling.')
+      onCriada()
+    },
+    onError: (err: Error) => toast('error', err.message),
+  })
+
+  const vencida = vencimento < hoje
+
+  return (
+    <div className="rounded-xl border border-dashed border-border dark:border-border-dark p-3 space-y-2">
+      <p className="text-[11px] text-text-muted">
+        Essa nota ainda não tem cobrança no Bling — preencha abaixo pra gerar o boleto/Pix dessa parcela agora.
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-[auto_auto_1fr_auto] gap-2 items-end">
+        <div className="w-36">
+          <label className="text-[11px] text-text-muted block mb-1">Vencimento</label>
+          <input type="date" className="input w-full" value={vencimento} onChange={e => setVencimento(e.target.value)} />
+        </div>
+        <div className="w-24">
+          <label className="text-[11px] text-text-muted block mb-1">Valor</label>
+          <input type="number" min={0} step="0.01" className="input w-full" value={valor} onChange={e => setValor(e.target.value)} />
+        </div>
+        <div>
+          <label className="text-[11px] text-text-muted block mb-1">Forma de pagamento</label>
+          <select className="input w-full" value={formaPagamentoId} onChange={e => setFormaPagamentoId(e.target.value)} disabled={carregandoFormas}>
+            <option value="">{carregandoFormas ? 'Carregando…' : 'Selecione…'}</option>
+            {(cadastros?.formasPagamento ?? []).map(f => (
+              <option key={f.id} value={f.id}>{f.descricao}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={() => criarMutation.mutate()}
+          disabled={criarMutation.isPending}
+          className="btn-primary text-xs flex items-center gap-1.5"
+        >
+          {criarMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />}
+          Gerar cobrança
+        </button>
+      </div>
+      {vencida && (
+        <p className="text-[11px] text-amber-600">Esse vencimento já passou — o Bling vai criar a cobrança já como vencida.</p>
+      )}
+    </div>
+  )
+}
+
+export function CobrancaParcelas({ invoiceId, totalPadrao }: { invoiceId: string; totalPadrao?: number }) {
   const queryClient = useQueryClient()
   const queryKey = ['notas_fiscais_parcelas', invoiceId]
 
@@ -50,10 +140,6 @@ export function CobrancaParcelas({ invoiceId }: { invoiceId: string }) {
   })
 
   const parcelas = data?.parcelas ?? []
-
-  // Nota sem nenhuma parcela com forma de pagamento (seção "Pagamento"
-  // deixada em branco na criação) — não faz sentido mostrar um card vazio.
-  if (!isLoading && !isError && parcelas.length === 0) return null
 
   return (
     <div className="card p-5 space-y-3">
@@ -82,6 +168,17 @@ export function CobrancaParcelas({ invoiceId }: { invoiceId: string }) {
 
       {isError && (
         <p className="text-xs text-error">{(error as Error)?.message ?? 'Falha ao carregar as parcelas.'}</p>
+      )}
+
+      {!isLoading && !isError && parcelas.length === 0 && (
+        <NovaCobrancaForm
+          invoiceId={invoiceId}
+          totalPadrao={totalPadrao}
+          onCriada={() => {
+            queryClient.invalidateQueries({ queryKey })
+            queryClient.invalidateQueries({ queryKey: ['fiscal_invoices'] })
+          }}
+        />
       )}
 
       {!isLoading && parcelas.length > 0 && (

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -184,6 +184,22 @@ export default function NotasFiscaisPage() {
     },
     onError: () => toast('error', 'Falha ao sincronizar com o Bling'),
   })
+
+  // Sincroniza sozinho ao abrir a tela, sem precisar clicar em "Sincronizar
+  // com o Bling" — é o que mantém essa lista alinhada com o status que a
+  // tela da nota já mostra, mesmo quando ela ficou em cache (staleTime de
+  // 1min no QueryClient) desde a última visita. Só dispara 1x por
+  // carregamento da página: sem a ref, o invalidateQueries do próprio
+  // syncMutation traria `invoices`/`invoicesToSync` novos e reacionaria o
+  // efeito num loop.
+  const jaSincronizouSozinho = useRef(false)
+  useEffect(() => {
+    if (jaSincronizouSozinho.current) return
+    if (loadingInvoices) return
+    jaSincronizouSozinho.current = true
+    if (invoicesToSync.length > 0) syncMutation.mutate()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingInvoices])
 
   const filteredInvoices = useMemo(() => {
     return invoices.filter(inv => {
