@@ -153,6 +153,30 @@ export function NotaFiscalPagamentoForm({
   total: number
 }) {
   const [showGerador, setShowGerador] = useState(false)
+  // Atalho de UI, por parcela: "em quantos dias vence" — só pra calcular e
+  // preencher o campo de data real (`parcela.data`), que é o que de fato
+  // vai pro Bling. Puramente local/transiente, não faz parte do estado
+  // salvo — ver addParcela()/updateParcela() abaixo.
+  const [diasVencimento, setDiasVencimento] = useState<Record<string, string>>({})
+
+  function setDiasParaParcela(tempId: string, dias: string) {
+    setDiasVencimento(prev => ({ ...prev, [tempId]: dias }))
+    const n = Number(dias)
+    if (dias !== '' && Number.isFinite(n) && n >= 0) {
+      const data = new Date()
+      data.setDate(data.getDate() + Math.round(n))
+      updateParcela(tempId, { data: data.toISOString().slice(0, 10) })
+    }
+  }
+
+  function limparDiasDaParcela(tempId: string) {
+    setDiasVencimento(prev => {
+      if (!(tempId in prev)) return prev
+      const next = { ...prev }
+      delete next[tempId]
+      return next
+    })
+  }
 
   const { data: cadastros, isLoading, isError, error } = useQuery<{ formasPagamento: FormaPagamento[]; categorias: Categoria[] }>({
     queryKey: ['notas_fiscais_cadastros_bling'],
@@ -330,9 +354,30 @@ export function NotaFiscalPagamentoForm({
               <div className="space-y-2">
                 {value.parcelas.map((p, idx) => (
                   <div key={p.tempId} className="rounded-xl border border-border dark:border-border-dark p-3 grid grid-cols-1 sm:grid-cols-[auto_auto_1fr_1fr_auto_auto] gap-2 items-end">
-                    <div className="w-32">
+                    <div className="w-36">
                       <label className="text-[11px] text-text-muted block mb-1">Vencimento</label>
-                      <input type="date" className="input w-full" value={p.data} onChange={e => updateParcela(p.tempId, { data: e.target.value })} />
+                      <input
+                        type="date"
+                        className="input w-full"
+                        value={p.data}
+                        onChange={e => {
+                          updateParcela(p.tempId, { data: e.target.value })
+                          limparDiasDaParcela(p.tempId)
+                        }}
+                      />
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className="text-[10px] text-text-muted whitespace-nowrap">ou em</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="1"
+                          placeholder="dias"
+                          className="input w-14 !py-1 text-xs"
+                          value={diasVencimento[p.tempId] ?? ''}
+                          onChange={e => setDiasParaParcela(p.tempId, e.target.value)}
+                        />
+                        <span className="text-[10px] text-text-muted whitespace-nowrap">dias</span>
+                      </div>
                     </div>
                     <div className="w-24">
                       <label className="text-[11px] text-text-muted block mb-1">Valor</label>
