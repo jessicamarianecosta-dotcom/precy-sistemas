@@ -10,6 +10,15 @@
  * `order_items.ncm`, único lugar onde esse item tem onde guardar NCM.
  * `lib/notasFiscais/fieldMapping.ts` não muda — as rotas de preview/criar
  * já resolvem product_ncm como `product?.ncm ?? order_item.ncm`.
+ *
+ * IMPORTANTE (corrigido em 2026-12-07): digitar o NCM aqui só muda o
+ * estado local do campo — quem de fato grava no banco é o clique no
+ * botãozinho de confirmar (✓), que só aparece quando o valor muda. Sem
+ * esse clique, a tela de nota continua usando o `missingFields` antigo
+ * (vindo do GET de revisão, nunca invalidado) e bloqueia a emissão mesmo
+ * com o campo parecendo preenchido — foi exatamente esse o bug relatado.
+ * Por isso agora também salva sozinho ao sair do campo (blur) ou ao
+ * apertar Enter, sem depender só do clique no ✓.
  */
 
 import { useState } from 'react'
@@ -36,6 +45,12 @@ export function EditarNcmInline({
   const { toast } = useToast()
   const [value, setValue] = useState(initialValue ?? '')
   const dirty = value.trim() !== (initialValue ?? '').trim()
+
+  function salvarSeNecessario() {
+    // Só dispara quando há algo digitado E diferente do que já estava salvo —
+    // evita erro/toast ao simplesmente tocar e sair do campo sem mexer nele.
+    if (dirty && value.trim() && !saveMutation.isPending) saveMutation.mutate()
+  }
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -70,6 +85,8 @@ export function EditarNcmInline({
         placeholder="NCM (8 dígitos)"
         value={value}
         onChange={e => setValue(e.target.value)}
+        onBlur={salvarSeNecessario}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
         className={clsx(
           'input h-7 w-28 text-xs px-2 py-0',
           !value.trim() && 'border-amber-500/60'
@@ -78,7 +95,7 @@ export function EditarNcmInline({
       {dirty && (
         <button
           type="button"
-          onClick={() => saveMutation.mutate()}
+          onClick={salvarSeNecessario}
           disabled={saveMutation.isPending}
           title={productId ? 'Salvar NCM no cadastro do produto' : 'Salvar NCM neste item do pedido'}
           className="p-1 rounded-md bg-primary text-white hover:bg-primary-dark disabled:opacity-50 flex-shrink-0"
