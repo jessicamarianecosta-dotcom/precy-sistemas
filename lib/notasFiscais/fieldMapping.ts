@@ -66,6 +66,34 @@ export interface CustomerFiscalData {
   city: string | null
   state: string | null
   zip_code: string | null
+  inscricao_estadual: string | null
+  /** '1' Contribuinte do ICMS / '2' Isento / '9' Não contribuinte — ver inferContribuinte. */
+  contribuinte_icms: string | null
+}
+
+/**
+ * Pessoa jurídica ou física — ÚNICO lugar que decide isso, usado por
+ * `buildNfePayload` (`tipoPessoa`), `resolveOrCreateBlingContactId` (`tipo`
+ * do contato Bling) e `getMissingFields`/`inferContribuinte` abaixo.
+ *
+ * Bug real encontrado em produção (pedido PED-1372, cliente INGA VEICULOS
+ * LTDA): as duas primeiras chamadas acima faziam
+ * `customer.person_type === 'juridica'` direto, mas o cadastro de cliente
+ * (app/(dashboard)/clientes/page.tsx) salva `'pf'`/`'pj'`, nunca
+ * `'fisica'`/`'juridica'` — então TODO cliente pessoa jurídica cadastrado
+ * pela tela normal de clientes estava sendo enviado ao Bling como pessoa
+ * física (`tipoPessoa: 'F'`), o que pode ter contribuído para a SEFAZ
+ * rejeitar a nota desse pedido com "232 - IE do destinatário não
+ * informada". Produção tem os dois valores histórico (`'fisica'`/
+ * `'juridica'`) e os novos (`'pf'`/`'pj'`) misturados, então aceita ambos
+ * — e, sem `person_type` nenhum salvo (cliente antigo), cai pro mesmo
+ * fallback por tamanho de documento já usado em
+ * CompletarDestinatarioModal.tsx.
+ */
+export function isPessoaJuridica(customer: Pick<CustomerFiscalData, 'person_type' | 'cpf_cnpj'>): boolean {
+  if (customer.person_type === 'pj' || customer.person_type === 'juridica') return true
+  if (customer.person_type === 'pf' || customer.person_type === 'fisica') return false
+  return (customer.cpf_cnpj ?? '').replace(/\D/g, '').length > 11
 }
 
 export interface OrderItemFiscalData {
@@ -92,6 +120,17 @@ export function getMissingFields(
   // bairro é obrigatório no schema oficial (NotasFiscaisContatoEnderecoDTO.required)
   if (!customer.neighborhood) missing.push({ field: 'bairro_cliente', label: 'Bairro do cliente', where: 'cliente' })
 
+  // Cliente pessoa jurídica sem a situação perante o ICMS definida — ver
+  // inferContribuinte logo abaixo. Só bloqueia PJ: pra pessoa física o
+  // valor é sempre "não contribuinte" (9), sem ambiguidade nenhuma.
+  if (isPessoaJuridica(customer)) {
+    if (!customer.contribuinte_icms) {
+      missing.push({ field: 'contribuinte_icms_cliente', label: 'Situação do cliente perante o ICMS (Contribuinte/Isento/Não contribuinte)', where: 'cliente' })
+    } else if (customer.contribuinte_icms === '1' && !customer.inscricao_estadual) {
+      missing.push({ field: 'inscricao_estadual_cliente', label: 'Inscrição Estadual do cliente', where: 'cliente' })
+    }
+  }
+
   for (const item of items) {
     if (!item.product_ncm) {
       missing.push({ field: 'ncm', label: 'NCM do produto', where: 'produto', productName: item.name ?? undefined })
@@ -103,18 +142,19 @@ export function getMissingFields(
 
 /**
  * `contribuinte` (obrigatório em NotasFiscaisContatoDTO): 1 Contribuinte
- * do ICMS / 2 Contribuinte isento / 9 Não contribuinte. O cadastro de
- * cliente do Precy+ NÃO TEM campo de Inscrição Estadual hoje (só
- * `companies`, a empresa da própria usuária, tem) — então não há como
- * distinguir aqui um cliente pessoa jurídica contribuinte de um isento.
- * Derivação conservadora, não confirmada contra uma conta Bling real
- * (ver README): todo cliente vira "não contribuinte" (9), que é o caso
- * mais comum para quem vende a consumidor final/varejo (o público-alvo
- * da Precy+). Se a Bling rejeitar isso para algum cliente pessoa
- * jurídica específico, o erro cru da API aponta exatamente isso, e aí
- * vale adicionar Inscrição Estadual ao cadastro de cliente.
+ * do ICMS / 2 Contribuinte isento / 9 Não contribuinte.
+ *
+ * Cliente pessoa física: sempre 9, sem ambiguidade. Cliente pessoa
+ * jurídica: usa `customers.contribuinte_icms`, que `getMissingFields`
+ * acima já garante estar preenchido antes de chegar aqui (nunca inventa
+ * "não contribuinte" por omissão pra PJ — foi exatamente essa suposição
+ * que contribuiu pra SEFAZ rejeitar a nota do pedido PED-1372 com "232 -
+ * IE do destinatário não informada").
  */
-function inferContribuinte(_customer: CustomerFiscalData): 9 {
+export function inferContribuinte(customer: CustomerFiscalData): 1 | 2 | 9 {
+  if (!isPessoaJuridica(customer)) return 9
+  if (customer.contribuinte_icms === '1') return 1
+  if (customer.contribuinte_icms === '2') return 2
   return 9
 }
 
@@ -212,8 +252,14 @@ export function buildNfePayload(params: {
     contato: {
       nome: customer.name,
       numeroDocumento: customer.cpf_cnpj,
-      tipoPessoa: customer.person_type === 'juridica' ? 'J' : 'F',
+      tipoPessoa: isPessoaJuridica(customer) ? 'J' : 'F',
       contribuinte: inferContribuinte(customer),
+      // `ie` confirmado no schema oficial (NotasFiscaisContatoDTO, campo
+      // irmão de `contribuinte`/`numeroDocumento`) em 2026-12-07, direto
+      // no openapi.json servido por developer.bling.com.br — só enviado
+      // quando o cliente tem Inscrição Estadual cadastrada (PF e PJ
+      // isenta/não contribuinte nunca têm).
+      ...(customer.inscricao_estadual ? { ie: customer.inscricao_estadual } : {}),
       endereco: {
         endereco: customer.street,
         numero: customer.number,

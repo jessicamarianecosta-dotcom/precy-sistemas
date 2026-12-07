@@ -3,6 +3,7 @@ import { requireNotasFiscaisAccess } from '@/lib/notasFiscais/server-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { getActiveBlingAccessToken } from '@/lib/notasFiscais/blingConnection'
 import { atualizarLinksDasParcelas } from '@/lib/notasFiscais/pagamento'
+import { SITUACAO_CONTA_RECEBER_PAGA } from '@/lib/notasFiscais/blingClient'
 
 /**
  * GET /api/notas-fiscais/[id]/parcelas
@@ -12,14 +13,15 @@ import { atualizarLinksDasParcelas } from '@/lib/notasFiscais/pagamento'
  * (ver notas_fiscais_pagamento_logistica.sql).
  *
  * Antes de devolver, re-consulta no Bling toda parcela que já tem
- * `bling_conta_receber_id` mas ainda não tem nenhum link de boleto/Pix —
- * o link costuma não estar pronto no instante da criação (ver
- * criarContasReceberDasParcelas em lib/notasFiscais/pagamento.ts), então
- * esse refresh automático a cada carregamento da tela é o que de fato
- * "emite o boleto" do ponto de vista da usuária, sem precisar de um botão
- * à parte. Parcela sem `bling_conta_receber_id` (falhou na criação, ou
- * forma de pagamento sem Bling Conta) nunca é re-consultada — não existe
- * nada pra buscar.
+ * `bling_conta_receber_id` e ainda não chegou num estado final (pago ou
+ * cancelado) — o link de boleto/Pix costuma não estar pronto no instante
+ * da criação (ver criarContasReceberDasParcelas em
+ * lib/notasFiscais/pagamento.ts), e MESMO depois de pronto, a situação
+ * ainda pode mudar pra "pago" (Bling não tem webhook pra isso — ver
+ * cobrancaSync.ts), então esse refresh a cada carregamento da tela cobre
+ * os dois casos sem precisar de um botão à parte. Parcela sem
+ * `bling_conta_receber_id` (falhou na criação, ou forma de pagamento sem
+ * Bling Conta) nunca é re-consultada — não existe nada pra buscar.
  */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireNotasFiscaisAccess()
@@ -42,7 +44,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     .order('vencimento', { ascending: true })
   if (parcelasErr) return NextResponse.json({ error: parcelasErr.message }, { status: 500 })
 
-  const pendentes = (parcelas ?? []).filter((p: any) => p.bling_conta_receber_id && !p.link_boleto && !p.link_qrcode_pix)
+  const pendentes = (parcelas ?? []).filter((p: any) =>
+    p.bling_conta_receber_id && p.situacao !== SITUACAO_CONTA_RECEBER_PAGA && p.situacao !== '5')
   if (pendentes.length === 0) {
     return NextResponse.json({ parcelas: parcelas ?? [] })
   }
@@ -60,12 +63,17 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const parcelasAtualizadas = await Promise.all((parcelas ?? []).map(async (p: any) => {
     const atualizacao = atualizacoes.get(p.id)
     if (!atualizacao) return p
+    const virouPaga = atualizacao.situacao === SITUACAO_CONTA_RECEBER_PAGA && p.situacao !== SITUACAO_CONTA_RECEBER_PAGA
     const { data: updated, error: updateErr } = await (supabaseAdmin.from('fiscal_invoice_installments') as any)
       .update({
-        link_boleto: atualizacao.linkBoleto,
-        link_qrcode_pix: atualizacao.linkQRCodePix,
+        // Consulta de status (pago/cancelado) não traz os links de novo —
+        // nunca apaga um link que já existia só porque essa chamada não
+        // devolveu o campo.
+        link_boleto: atualizacao.linkBoleto ?? p.link_boleto,
+        link_qrcode_pix: atualizacao.linkQRCodePix ?? p.link_qrcode_pix,
         situacao: atualizacao.situacao,
         error_message: atualizacao.errorMessage,
+        ...(virouPaga ? { paid_at: new Date().toISOString() } : {}),
       })
       .eq('id', p.id)
       .select('*')

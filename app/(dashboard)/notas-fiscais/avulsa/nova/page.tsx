@@ -67,7 +67,7 @@ export default function NovaNotaAvulsaPage() {
     enabled: !!companyId,
     queryFn: async () => {
       let query = (supabase.from('customers') as any)
-        .select('id, name, phone, person_type, cpf_cnpj, street, number, complement, neighborhood, city, state, zip_code')
+        .select('id, name, phone, person_type, cpf_cnpj, street, number, complement, neighborhood, city, state, zip_code, inscricao_estadual, contribuinte_icms')
         .eq('company_id', companyId!)
         .order('name', { ascending: true })
         .limit(20)

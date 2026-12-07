@@ -1,6 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { buscarContatoPorDocumento, criarContatoNoBling } from '@/lib/notasFiscais/blingClient'
-import type { CustomerFiscalData } from '@/lib/notasFiscais/fieldMapping'
+import { isPessoaJuridica, inferContribuinte, type CustomerFiscalData } from '@/lib/notasFiscais/fieldMapping'
 
 /**
  * Resolve o `id` do contato na CONTA BLING correspondente a um cliente do
@@ -49,8 +49,16 @@ export async function resolveOrCreateBlingContactId(
   const created: any = await criarContatoNoBling(accessToken, {
     nome: customer.name,
     situacao: 1,
-    tipo: customer.person_type === 'juridica' ? 'J' : 'F',
+    // Bug real encontrado em produção (ver comentário de isPessoaJuridica
+    // em fieldMapping.ts): comparar direto com 'juridica' nunca batia com
+    // o que o cadastro de cliente realmente salva ('pj'/'pf').
+    tipo: isPessoaJuridica(customer) ? 'J' : 'F',
     numeroDocumento: customer.cpf_cnpj || undefined,
+    ie: customer.inscricao_estadual || undefined,
+    // `indicadorIe` confirmado no schema oficial (ContatosDadosDTO) em
+    // 2026-12-07 — mesmo código 1/2/9 do `contribuinte` da NF-e (ver
+    // inferContribuinte), só com nome de campo diferente neste recurso.
+    indicadorIe: inferContribuinte(customer),
     endereco: customer.street
       ? {
           geral: {
