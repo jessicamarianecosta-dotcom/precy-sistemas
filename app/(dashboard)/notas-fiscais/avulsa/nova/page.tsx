@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { CompletarDestinatarioModal } from '@/components/notasFiscais/CompletarDestinatarioModal'
 import { NotaFiscalExtrasForm, criarNfeExtrasPadrao, extrasParaPayload, type NfeExtrasState } from '@/components/notasFiscais/NotaFiscalExtrasForm'
-import { NotaFiscalPagamentoForm, criarPagamentoPadrao, pagamentoParaPayloadNfe, pagamentoParaDetalheServidor, type NfePagamentoState } from '@/components/notasFiscais/NotaFiscalPagamentoForm'
+import { NotaFiscalPagamentoForm, criarPagamentoPadrao, pagamentoParaPayloadNfe, pagamentoParaDetalheServidor, jurosMultaParaPayload, type NfePagamentoState } from '@/components/notasFiscais/NotaFiscalPagamentoForm'
 import { NotaFiscalLogisticaForm, criarLogisticaPadrao, logisticaParaPayload, type NfeLogisticaState } from '@/components/notasFiscais/NotaFiscalLogisticaForm'
 
 interface AvulsaItem {
@@ -184,6 +184,7 @@ export default function NovaNotaAvulsaPage() {
             ...logisticaPayload,
           },
           pagamentoDetalhe: pagamentoParaDetalheServidor(pagamento),
+          ...jurosMultaParaPayload(pagamento),
         }),
       })
       const bodyJson = await res.json()

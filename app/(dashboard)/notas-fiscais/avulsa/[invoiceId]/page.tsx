@@ -9,6 +9,7 @@ import { clsx } from 'clsx'
 import {
   ArrowLeft, AlertTriangle, Loader2, CheckCircle2, Send, FileText, Download, RefreshCw,
 } from 'lucide-react'
+import { CobrancaParcelas } from '@/components/notasFiscais/CobrancaParcelas'
 
 interface AvulsaPreviewData {
   invoice: {
@@ -192,6 +193,8 @@ export default function NotaFiscalAvulsaPage() {
           )}
         </div>
       </div>
+
+      {invoice.bling_invoice_id && <CobrancaParcelas invoiceId={invoice.id} />}
     </div>
   )
 }

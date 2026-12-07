@@ -49,6 +49,12 @@ export async function POST(req: NextRequest) {
   // usado só para criar as contas a receber DEPOIS da nota, não para o
   // payload da NF-e em si (isso já vem em extras.parcelas).
   const pagamentoDetalhe: ParcelaPagamentoInput[] = Array.isArray(body?.pagamentoDetalhe) ? body.pagamentoDetalhe : []
+  // % de multa/juros de mora informados na seção "Pagamento" — sem campo
+  // estruturado equivalente na API do Bling (ver comentário em
+  // lib/notasFiscais/pagamento.ts), viram só um aviso no histórico da
+  // cobrança, nunca um valor realmente calculado/cobrado por lá.
+  const multaPercentual: number | undefined = typeof body?.multaPercentual === 'number' ? body.multaPercentual : undefined
+  const jurosPercentual: number | undefined = typeof body?.jurosPercentual === 'number' ? body.jurosPercentual : undefined
 
   if (!customerId) {
     return NextResponse.json({ error: 'Selecione ou cadastre o destinatário da nota.' }, { status: 400 })
@@ -182,6 +188,8 @@ export async function POST(req: NextRequest) {
           customer,
           parcelas: pagamentoDetalhe,
           historicoBase: `NF-e avulsa ${avulsaNumero}`,
+          multaPercentual,
+          jurosPercentual,
         })
         if (resultados.length > 0) {
           await (supabaseAdmin.from('fiscal_invoice_installments') as any).insert(
@@ -191,8 +199,13 @@ export async function POST(req: NextRequest) {
               vencimento: r.vencimento,
               valor: r.valor,
               forma_pagamento_id: r.formaPagamentoId != null ? String(r.formaPagamentoId) : null,
+              forma_pagamento_nome: r.formaPagamentoNome,
               categoria_id: r.categoriaId != null ? String(r.categoriaId) : null,
+              categoria_nome: r.categoriaNome,
               bling_conta_receber_id: r.blingContaReceberId != null ? String(r.blingContaReceberId) : null,
+              link_boleto: r.linkBoleto,
+              link_qrcode_pix: r.linkQRCodePix,
+              situacao: r.situacao,
               error_message: r.errorMessage,
             }))
           )
