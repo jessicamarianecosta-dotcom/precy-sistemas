@@ -40,7 +40,9 @@ export async function POST(request: Request) {
     .select('id, order_number, total, payment_status, delivery_email, customers(email, name)')
     .eq('company_id', companyId)
     .eq('catalog_checkout_ref', checkoutRef)
-    .eq('source', 'catalog')
+    // 'direct_link' = pedido criado via /api/loja/checkout-link/[token]
+    // (Checkout por Link Direto) — mesma cobrança inline do Catálogo Online.
+    .in('source', ['catalog', 'direct_link'])
     .maybeSingle()
 
   if (orderError || !order) {

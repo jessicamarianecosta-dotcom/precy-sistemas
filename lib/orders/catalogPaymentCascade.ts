@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { recalcOrderPaymentStatus, recalcCustomerTotalPurchases } from './recalc'
+import { grantDigitalDeliveries } from './digitalDelivery'
 import type { PaymentWebhookEvent } from '@/lib/catalog/payments/types'
 
 export type CatalogPaymentCascadeResult =
@@ -77,7 +78,7 @@ export async function applyCatalogPaymentConfirmed(
      manualmente, só depois da arte aprovada (orders.status continua
      'pending' aqui; isso é só o art_status). Best-effort: se falhar, o
      pagamento já foi registrado com sucesso acima. */
-  if (order.source === 'catalog' && (order.art_status === 'nao_enviada' || order.art_status === 'recebida')) {
+  if ((order.source === 'catalog' || order.source === 'direct_link') && (order.art_status === 'nao_enviada' || order.art_status === 'recebida')) {
     try {
       await (supabaseAdmin.from('orders') as any)
         .update({ art_status: 'em_analise', updated_at: new Date().toISOString() })
@@ -88,8 +89,16 @@ export async function applyCatalogPaymentConfirmed(
   }
 
   const { data: items } = await (supabaseAdmin.from('order_items') as any)
-    .select('product_id, variant_id, quantity')
+    .select('id, product_id, variant_id, quantity')
     .eq('order_id', order.id)
+
+  /* Loja Digital: libera arquivos digitais/híbridos comprados — best-effort,
+     nunca derruba a cascata (pagamento já registrado acima). */
+  try {
+    await grantDigitalDeliveries(order.id, order.company_id)
+  } catch (err: any) {
+    console.error(`[catalog-payment/${gatewayLabel}] entrega digital falhou (pagamento já registrado):`, err?.message ?? err)
+  }
 
   /* Baixa de estoque via BOM (matéria-prima) — best-effort */
   try {

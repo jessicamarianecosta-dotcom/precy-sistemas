@@ -12,9 +12,11 @@ import {
   Copy, ExternalLink, DollarSign, Clock, Layers,
   TrendingUp, ChevronRight, Tag, Zap, Ruler, FileText,
   Images, SlidersHorizontal, Save, AlertCircle, Upload,
-  Globe, Check, Store, Settings, Tags, CreditCard,
+  Globe, Check, Store, Settings, Tags, CreditCard, Link2,
 } from 'lucide-react'
 import { ProductGalleryUpload } from '@/components/catalog/ProductGalleryUpload'
+import { DigitalFilesManager } from '@/components/catalog/DigitalFilesManager'
+import { CheckoutLinkManager } from '@/components/catalog/CheckoutLinkManager'
 import { VariationsEditor, type VariationsEditorHandle } from '@/components/catalog/VariationsEditor'
 import { ImportCatalogModal } from '@/components/catalog/ImportCatalogModal'
 import { isCatalogImportAdmin } from '@/lib/catalog/importAccess'
@@ -102,6 +104,11 @@ interface Product {
   width_cm?:  number | null
   height_cm?: number | null
   package_format?: 'box' | 'tube' | 'envelope' | null
+  // Loja Digital — NÃO confundir com `product_type` acima (natureza de
+  // custo: produced/service/resale/meter_product). Este é o tipo de
+  // ENTREGA (físico/digital/híbrido).
+  delivery_type?: 'fisico' | 'digital' | 'hibrido' | null
+  digital_license_note?: string | null
 }
 
 interface ProductMaterial {
@@ -161,6 +168,8 @@ const schema = z.object({
   width_cm:  optionalNumber,
   height_cm: optionalNumber,
   package_format: z.enum(['box', 'tube', 'envelope']).default('box'),
+  delivery_type: z.enum(['fisico', 'digital', 'hibrido']).default('fisico'),
+  digital_license_note: z.string().nullish(),
 })
 type FormData = z.infer<typeof schema>
 
@@ -399,6 +408,23 @@ export default function ProdutosPage() {
   function removePromoPrice() { setValue('catalog_promo_price', null) }
 
   /* ── Mutations ── */
+  // Compatibilidade com dados antigos: a migration 119 (delivery_type /
+  // digital_license_note) pode ainda não ter sido rodada em produção no
+  // momento do deploy deste código. Sem essa checagem, TODO salvamento de
+  // produto (não só o de produtos digitais) quebraria com "column does not
+  // exist" até a migration ser aplicada manualmente no Supabase. Se o erro
+  // for exatamente esse, removemos os dois campos novos e tentamos de novo —
+  // o resto do salvamento (preço, custo, estoque etc.) continua funcionando
+  // normalmente; só o tipo de entrega não é persistido até a migration rodar.
+  function isMissingDigitalColumnsError(error: any) {
+    const msg = String(error?.message || '')
+    return error?.code === '42703' && (msg.includes('delivery_type') || msg.includes('digital_license_note'))
+  }
+  function stripDigitalColumns<T extends Record<string, any>>(obj: T) {
+    const { delivery_type, digital_license_note, ...rest } = obj
+    return rest
+  }
+
   const saveMutation = useMutation({
     mutationFn: async (d: FormData) => {
       const payload = {
@@ -429,10 +455,18 @@ export default function ProdutosPage() {
           : safeNum(current?.labor_cost)
         const totalCost = payload.material_cost + laborCost + extraCost
 
-        const { data, error } = await (supabase.from('products') as any)
-          .update({ ...payload, labor_cost: laborCost, total_cost: totalCost, updated_at: new Date().toISOString() })
+        const updatePayload = { ...payload, labor_cost: laborCost, total_cost: totalCost, updated_at: new Date().toISOString() }
+        let { data, error } = await (supabase.from('products') as any)
+          .update(updatePayload)
           .eq('id', editingId)
           .select()
+
+        if (error && isMissingDigitalColumnsError(error)) {
+          ;({ data, error } = await (supabase.from('products') as any)
+            .update(stripDigitalColumns(updatePayload))
+            .eq('id', editingId)
+            .select())
+        }
 
         console.log('[produtos] resposta do Supabase (update):', { data, error })
         if (error) throw error
@@ -443,9 +477,17 @@ export default function ProdutosPage() {
           throw new Error('Nenhum produto foi atualizado — verifique se ele ainda existe ou se você tem permissão para editá-lo.')
         }
       } else {
-        const { data, error } = await (supabase.from('products') as any)
-          .insert([{ ...payload, total_cost: payload.material_cost, company_id: companyId!, is_active: true }])
+        const insertPayload = { ...payload, total_cost: payload.material_cost, company_id: companyId!, is_active: true }
+        let { data, error } = await (supabase.from('products') as any)
+          .insert([insertPayload])
           .select()
+
+        if (error && isMissingDigitalColumnsError(error)) {
+          ;({ data, error } = await (supabase.from('products') as any)
+            .insert([stripDigitalColumns(insertPayload)])
+            .select())
+        }
+
         console.log('[produtos] resposta do Supabase (insert):', { data, error })
         if (error) throw error
       }
@@ -538,11 +580,13 @@ export default function ProdutosPage() {
     resetPriceAdj()
     ;(['name','description','category','unit','production_time_hours','material_cost','markup_percentage','final_price',
        'is_published_catalog','catalog_category_id','catalog_lead_time_days','catalog_starting_price','catalog_promo_price',
-       'weight_kg','length_cm','width_cm','height_cm','package_format'] as Array<keyof FormData>)
+       'weight_kg','length_cm','width_cm','height_cm','package_format',
+       'digital_license_note'] as Array<keyof FormData>)
       .forEach(k => setValue(k, (p as unknown as Record<string, unknown>)[k] as string))
     // Produto já cadastrado sem o campo preenchido (null/undefined) ainda não
     // passou pela migration de backfill — trata como true (valor seguro).
     setValue('catalog_requires_customization', p.catalog_requires_customization !== false)
+    setValue('delivery_type', (p.delivery_type as 'fisico' | 'digital' | 'hibrido') || 'fisico')
     setShowForm(true)
   }
 
@@ -928,6 +972,11 @@ export default function ProdutosPage() {
                   <FichaSection icon={Images} title="Fotos e vídeo do produto"
                     color="text-primary" bg="bg-primary-50 dark:bg-primary/10">
                     <ProductGalleryUpload productId={vp.id} companyId={companyId} />
+                  </FichaSection>
+
+                  <FichaSection icon={Link2} title="Checkout por link direto"
+                    color="text-primary" bg="bg-primary-50 dark:bg-primary/10">
+                    <CheckoutLinkManager productId={vp.id} productName={vp.name} />
                   </FichaSection>
 
                   <FichaSection icon={SlidersHorizontal} title="Variações"
@@ -1540,6 +1589,53 @@ export default function ProdutosPage() {
                     </p>
                   </button>
                 </div>
+              </div>
+
+              {/* ── Tipo de entrega (Loja Digital) ── */}
+              <div className="border-t border-border dark:border-border-dark pt-4">
+                <h3 className="text-sm font-medium text-text-primary dark:text-stone-200 mb-2.5">Tipo de entrega</h3>
+                <div className="grid sm:grid-cols-3 gap-2.5">
+                  {([
+                    { value: 'fisico', title: 'Físico', desc: 'Produção, estoque e entrega.' },
+                    { value: 'digital', title: 'Digital', desc: 'Só arquivos para download, sem estoque/frete.' },
+                    { value: 'hibrido', title: 'Híbrido', desc: 'Produto físico + arquivos digitais.' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setValue('delivery_type', opt.value)}
+                      className={clsx(
+                        'text-left p-3 rounded-xl border-2 transition-colors',
+                        watch('delivery_type') === opt.value
+                          ? 'border-primary bg-primary-50 dark:bg-primary/10'
+                          : 'border-border dark:border-border-dark hover:border-primary/40'
+                      )}
+                    >
+                      <p className="text-sm font-semibold text-text-primary dark:text-stone-100">{opt.title}</p>
+                      <p className="text-xs text-text-muted dark:text-stone-500 mt-0.5">{opt.desc}</p>
+                    </button>
+                  ))}
+                </div>
+                {(watch('delivery_type') === 'digital' || watch('delivery_type') === 'hibrido') && (
+                  <div className="mt-3">
+                    <label className="block text-xs font-medium text-text-secondary dark:text-stone-400 mb-1.5">
+                      Licença de uso pessoal (opcional)
+                    </label>
+                    <textarea rows={2} className="input resize-none"
+                      placeholder="Ex.: Uso pessoal apenas. Proibida a revenda ou redistribuição do arquivo."
+                      {...register('digital_license_note')} />
+                    {editingId ? (
+                      <div className="mt-3 p-3 rounded-xl bg-primary-50/50 dark:bg-primary/5">
+                        <p className="text-xs font-medium text-text-primary dark:text-stone-200 mb-2">Arquivos digitais</p>
+                        <DigitalFilesManager productId={editingId} />
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-text-muted dark:text-stone-500 mt-2">
+                        Salve o produto primeiro para poder enviar os arquivos digitais.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* ── Catálogo Online ── */}

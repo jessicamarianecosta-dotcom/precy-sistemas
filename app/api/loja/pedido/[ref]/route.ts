@@ -20,7 +20,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ref
       delivery_city, delivery_state
     `)
     .eq('catalog_checkout_ref', ref)
-    .eq('source', 'catalog')
+    // 'direct_link' = pedido criado via Checkout por Link Direto
+    // (/api/loja/checkout-link/[token]) — mesma página de acompanhamento.
+    .in('source', ['catalog', 'direct_link'])
     .maybeSingle()
 
   if (error || !order) {
