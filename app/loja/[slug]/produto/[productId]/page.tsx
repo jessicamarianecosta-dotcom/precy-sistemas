@@ -17,7 +17,7 @@ import { StoreThemeRoot } from '@/components/catalog/storefront/StoreThemeRoot'
 import { resolvePalettes } from '@/lib/catalog/theme/palette'
 import { ProductDescription } from '@/components/catalog/storefront/ProductDescription'
 import { calcOptionsAdjustment } from '@/lib/produtos/variantPricing'
-import { isCapaGroup } from '@/lib/catalog/variationCombos'
+import { isCapaGroup, resolveDefaultImageId } from '@/lib/catalog/variationCombos'
 import { CoverPickerModal } from '@/components/catalog/storefront/CoverPickerModal'
 import type { StorefrontSettings } from '@/components/catalog/storefront/types'
 import Link from 'next/link'
@@ -334,7 +334,21 @@ export default function ProdutoLojaPage() {
   const variantHasPromo = selectedVariant?.price == null && hasPromo
 
   const photos = images.length ? images.map(i => i.url) : (product.catalog_photos?.length ? product.catalog_photos : [])
-  const variantImage = selectedVariant?.image_id ? imageById.get(selectedVariant.image_id)?.url ?? null : null
+  // Imagem da combinação selecionada: usa a imagem gravada na própria
+  // combinação (product_variants.image_id) quando ela existe — mas a
+  // maioria dos produtos (como este) nunca teve combinações geradas (zero
+  // linhas em product_variants), então antes disso a foto principal NUNCA
+  // trocava, por mais opções com imagem própria (ex: "Modelo" 1 a 5) que o
+  // produto tivesse. Agora, sem combinação, cai pro default_image_id de cada
+  // opção selecionada (resolveDefaultImageId já resolve prioridade: grupo
+  // mais à frente na tela, ex. "Capa", vence sobre um mais genérico, ex.
+  // "Modelo" — mesma regra já usada ao gerar combinações no admin).
+  const selectedOptionImageId = resolveDefaultImageId(groups, groups.map(g => selectedOptions[g.id]))
+  const variantImage = selectedVariant?.image_id
+    ? imageById.get(selectedVariant.image_id)?.url ?? null
+    : selectedOptionImageId
+    ? imageById.get(selectedOptionImageId)?.url ?? null
+    : null
   const displayPhotos = variantImage ? [variantImage, ...photos.filter(p => p !== variantImage)] : photos
 
   // Galeria exibida: fotos + (quando houver) o vídeo como último item —
