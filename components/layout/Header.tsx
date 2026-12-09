@@ -5,6 +5,7 @@ import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSidebar } from '@/providers/SidebarProvider'
 import { useFinancialAlerts } from '@/hooks/useFinancialAlerts'
+import { useArtApprovalNotifications } from '@/hooks/useArtApprovalNotifications'
 import { useRouter } from 'next/navigation'
 import { clsx } from 'clsx'
 
@@ -22,6 +23,12 @@ export function Header({ title, subtitle }: Props) {
   const [showAlerts, setShowAlerts] = useState(false)
   const alertsRef = useRef<HTMLDivElement>(null)
   const { data: alerts } = useFinancialAlerts()
+  const {
+    unreadNotifications: artNotifications,
+    unreadCount: artUnreadCount,
+    markAsRead: markArtNotificationRead,
+    markAllAsRead: markAllArtNotificationsRead,
+  } = useArtApprovalNotifications()
 
   /* Fechar dropdown ao clicar fora */
   useEffect(() => {
@@ -103,7 +110,12 @@ export function Header({ title, subtitle }: Props) {
               className="relative p-2 rounded-xl hover:bg-primary-50 dark:hover:bg-white/5 text-text-secondary dark:text-stone-400 transition-colors"
             >
               <Bell size={18} />
-              {(alerts?.length ?? 0) > 0 && (
+              {artUnreadCount > 0 ? (
+                <span className="absolute top-1.5 right-1.5 flex w-2.5 h-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-error opacity-75" />
+                  <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-error" />
+                </span>
+              ) : (alerts?.length ?? 0) > 0 && (
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-error rounded-full" />
               )}
             </button>
@@ -121,12 +133,62 @@ export function Header({ title, subtitle }: Props) {
                   </button>
                 </div>
 
-                {!alerts || alerts.length === 0 ? (
-                  <div className="flex flex-col items-center py-10 px-4 text-center">
-                    <CheckCircle2 size={28} className="text-success mb-2" />
-                    <p className="text-sm font-medium text-text-primary dark:text-stone-100">Tudo certo por aqui!</p>
-                    <p className="text-xs text-text-muted dark:text-stone-400 mt-1">Nenhum alerta no momento.</p>
+                {artNotifications.length > 0 && (
+                  <div className="border-b border-border dark:border-border-dark">
+                    <div className="flex items-center justify-between px-4 pt-3 pb-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-error">
+                        Cliente respondeu — {artNotifications.length} pendente{artNotifications.length > 1 ? 's' : ''}
+                      </p>
+                      <button
+                        onClick={() => markAllArtNotificationsRead()}
+                        className="text-[11px] font-medium text-primary hover:opacity-80"
+                      >
+                        Marcar lidas
+                      </button>
+                    </div>
+                    <div className="divide-y divide-border dark:divide-border-dark">
+                      {artNotifications.map(n => {
+                        const aprovada = n.notificationType === 'aprovada'
+                        const Icon = aprovada ? CheckCircle2 : AlertTriangle
+                        const color = aprovada ? 'text-success' : 'text-warning'
+                        const bg = aprovada ? 'bg-success-light dark:bg-success/10' : 'bg-warning-light dark:bg-warning/10'
+                        return (
+                          <button
+                            key={n.id}
+                            onClick={() => {
+                              setShowAlerts(false)
+                              markArtNotificationRead(n.id)
+                              if (n.orderId) router.push(`/pedidos?open=${n.orderId}`)
+                            }}
+                            className="w-full flex items-start gap-3 p-4 text-left hover:bg-primary-50/40 dark:hover:bg-white/[0.03] transition-colors"
+                          >
+                            <div className={clsx('w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0', bg)}>
+                              <Icon size={15} className={color} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-text-primary dark:text-stone-100 leading-snug break-words">
+                                {n.title}
+                                {n.orderNumber && <span className="text-text-muted font-normal"> · {n.orderNumber}</span>}
+                              </p>
+                              <p className="text-xs text-text-muted dark:text-stone-400 mt-0.5 leading-relaxed break-words">
+                                {n.customerName ? `${n.customerName} — ` : ''}{n.message}
+                              </p>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
+                )}
+
+                {(!alerts || alerts.length === 0) ? (
+                  artNotifications.length === 0 && (
+                    <div className="flex flex-col items-center py-10 px-4 text-center">
+                      <CheckCircle2 size={28} className="text-success mb-2" />
+                      <p className="text-sm font-medium text-text-primary dark:text-stone-100">Tudo certo por aqui!</p>
+                      <p className="text-xs text-text-muted dark:text-stone-400 mt-1">Nenhum alerta no momento.</p>
+                    </div>
+                  )
                 ) : (
                   <div className="divide-y divide-border dark:divide-border-dark">
                     {alerts.map(a => {
