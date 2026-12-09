@@ -66,6 +66,14 @@ export function ProductCard({ slug, product, href, isBestseller }: Props) {
           </button>
         </div>
         <div className="p-3">
+          {(product.delivery_type === 'digital' || product.delivery_type === 'hibrido') && (
+            <span
+              className="inline-block mb-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide"
+              style={{ color: 'var(--store-primary)', backgroundColor: 'var(--store-bg)' }}
+            >
+              {product.delivery_type === 'hibrido' ? 'Físico + Digital' : 'Digital'}
+            </span>
+          )}
           <p className="text-sm font-medium line-clamp-2 mb-1.5 min-h-[2.5em]" style={{ color: 'var(--store-text)' }}>{product.name}</p>
           {hasPromo ? (
             <div className="flex items-baseline gap-1.5">

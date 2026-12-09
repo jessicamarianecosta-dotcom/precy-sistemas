@@ -1878,6 +1878,8 @@ function PedidosPage() {
 
   function getOrigin(order: any): string {
     if (order.source === 'catalog') return 'Catálogo Online'
+    // 'direct_link' = pedido criado via Checkout por Link Direto (Loja Digital)
+    if (order.source === 'direct_link') return 'Link Direto'
     if (order.quote_id) return 'Orçamento'
     return 'Manual'
   }

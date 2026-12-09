@@ -42,6 +42,10 @@ export default function LojaPage() {
   const [searchFocused, setSearchFocused] = useState(false)
   const [categoryId, setCategoryId] = useState('')
   const [sort, setSort] = useState<SortOption>('relevancia')
+  // Filtro Físicos/Digitais (Loja Digital) — some da UI sozinho se nenhum
+  // produto publicado tiver delivery_type != 'fisico' (loja 100% física
+  // continua exatamente como era antes).
+  const [typeFilter, setTypeFilter] = useState<'' | 'fisico' | 'digital'>('')
   const viewFilter = (searchParams.get('view') ?? '') as ViewFilter
   const { items } = useCart(slug)
   const { favoriteIds } = useProductFavorites(slug)
@@ -70,10 +74,22 @@ export default function LojaPage() {
     queryKey: ['loja-products', settings?.company_id],
     enabled: !!settings,
     queryFn: async () => {
-      const { data } = await (supabase.from('products') as any)
-        .select('id, name, final_price, catalog_starting_price, catalog_promo_price, catalog_photos, catalog_category_id, created_at, product_images(id, url, sort_order, media_type, is_primary)')
+      const baseCols = 'id, name, final_price, catalog_starting_price, catalog_promo_price, catalog_photos, catalog_category_id, created_at, product_images(id, url, sort_order, media_type, is_primary)'
+      // delivery_type (migration 119) é pedido à parte: se ainda não foi
+      // rodada em produção, cai no fallback sem o campo em vez de quebrar a
+      // loja inteira — produtos aparecem normalmente, só sem o filtro
+      // físico/digital até a migration ser aplicada.
+      let { data, error } = await (supabase.from('products') as any)
+        .select(`${baseCols}, delivery_type`)
         .eq('company_id', settings!.company_id).eq('is_published_catalog', true)
         .order('sort_order', { foreignTable: 'product_images' })
+      if (error && error.code === '42703') {
+        ;({ data, error } = await (supabase.from('products') as any)
+          .select(baseCols)
+          .eq('company_id', settings!.company_id).eq('is_published_catalog', true)
+          .order('sort_order', { foreignTable: 'product_images' }))
+      }
+      if (error) throw error
       // Vídeo nunca aparece como capa da listagem — só fotos.
       return (data ?? []).map((p: any) => ({
         ...p,
@@ -128,9 +144,14 @@ export default function LojaPage() {
   if (viewFilter === 'novidades') base = newProducts
   else if (viewFilter === 'mais-vendidos') base = bestsellerProducts
 
+  const hasDigitalCatalog = allProducts.some(p => p.delivery_type === 'digital' || p.delivery_type === 'hibrido')
+
   let filtered = base.filter(p => {
     if (!p.name.toLowerCase().includes(search.toLowerCase())) return false
     if (categoryId && p.catalog_category_id !== categoryId) return false
+    const deliveryType = p.delivery_type ?? 'fisico'
+    if (typeFilter === 'fisico' && deliveryType === 'digital') return false
+    if (typeFilter === 'digital' && deliveryType === 'fisico') return false
     return true
   })
 
@@ -272,6 +293,30 @@ export default function LojaPage() {
               <option value="recentes">Mais recentes</option>
             </select>
           </div>
+
+          {hasDigitalCatalog && (
+            <div className="flex items-center gap-2">
+              {([
+                { value: '' as const, label: 'Todos' },
+                { value: 'fisico' as const, label: 'Físicos' },
+                { value: 'digital' as const, label: 'Digitais' },
+              ]).map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setTypeFilter(opt.value)}
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors border"
+                  style={{
+                    backgroundColor: typeFilter === opt.value ? 'var(--store-primary)' : 'transparent',
+                    borderColor: typeFilter === opt.value ? 'var(--store-primary)' : 'var(--store-border)',
+                    color: typeFilter === opt.value ? 'var(--store-button-text)' : 'var(--store-text-secondary)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {loadingProducts ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 pb-10">

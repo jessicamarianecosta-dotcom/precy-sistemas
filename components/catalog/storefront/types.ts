@@ -58,4 +58,8 @@ export interface StorefrontProduct {
    *  catalog_photos é mantido como fallback para produtos sem linhas aqui. */
   images?:                { id: string; url: string; sort_order: number; media_type?: 'image' | 'video'; is_primary?: boolean }[]
   hasVariants?:           boolean
+  /** 'fisico' | 'digital' | 'hibrido'. Ausente (migration 119 ainda não
+   *  rodada, ou produto cadastrado antes dela) é sempre tratado como 'fisico'
+   *  — nunca quebra a listagem nem o carrinho de quem já usa a loja hoje. */
+  delivery_type?:         'fisico' | 'digital' | 'hibrido' | null
 }

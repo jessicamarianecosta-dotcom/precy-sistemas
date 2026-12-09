@@ -54,6 +54,29 @@ export default function CheckoutLojaPage() {
     enabled: productIds.length > 0,
   })
 
+  // Tipo de entrega por produto (migration 119) — define se o carrinho tem
+  // algum item físico/híbrido (precisa de frete/retirada) ou é 100% digital
+  // (pula a Etapa 3 de Entrega). Se a coluna ainda não existir em produção,
+  // cai no fallback 'fisico' para todos — exatamente o comportamento de
+  // hoje, nunca quebra o checkout de quem já usa a loja.
+  const { data: deliveryTypeByProduct } = useQuery<Record<string, 'fisico' | 'digital' | 'hibrido'>>({
+    queryKey: ['loja-checkout-delivery-type', slug, productIds.join(',')],
+    queryFn: async () => {
+      if (productIds.length === 0) return {}
+      let { data, error } = await (supabase.from('products') as any)
+        .select('id, delivery_type').in('id', productIds)
+      if (error && error.code === '42703') {
+        ;({ data, error } = await (supabase.from('products') as any).select('id').in('id', productIds))
+      }
+      if (error) throw error
+      const map: Record<string, 'fisico' | 'digital' | 'hibrido'> = {}
+      for (const p of data ?? []) map[p.id] = p.delivery_type ?? 'fisico'
+      return map
+    },
+    enabled: productIds.length > 0,
+  })
+  const cartRequiresShipping = items.some(i => (deliveryTypeByProduct?.[i.productId] ?? 'fisico') !== 'digital')
+
   const { data: storeSettings } = useQuery<{ whatsapp: string | null; logo_url: string | null; theme_color: string; theme_palette: import('@/lib/catalog/theme/palette').StoreThemePalettes | null; address: string | null; city: string | null; state: string | null; companies: { name: string } | null } | null>({
     queryKey: ['loja-checkout-settings', slug],
     queryFn: async () => {
@@ -252,7 +275,18 @@ export default function CheckoutLojaPage() {
                 onUpdateQty={updateQty}
                 onUpdateNotes={updateNotes}
                 onRemoveItem={removeItem}
-                onNext={checkout.goNext}
+                onNext={() => {
+                  // Carrinho 100% digital (Loja Digital): pula a Etapa 3
+                  // (Entrega) — não há o que entregar fisicamente. Retirada
+                  // "self" é só o valor interno que já satisfaz a validação
+                  // existente de pedido sem frete; o cliente não vê essa etapa.
+                  if (!cartRequiresShipping) {
+                    checkout.setFulfillment('pickup', 'self')
+                    checkout.setStep('pagamento')
+                  } else {
+                    checkout.goNext()
+                  }
+                }}
               />
             )}
 
@@ -280,11 +314,13 @@ export default function CheckoutLojaPage() {
                 subtotal={total}
                 shippingPrice={shippingPrice}
                 deliverySummary={
-                  checkout.fulfillmentMethod === 'pickup'
-                    ? `Retirada no local — Grátis · ${checkout.pickupChoice === 'uber_flash' ? 'você enviará um entregador' : 'você retirará pessoalmente'}`
-                    : shipping
-                      ? `${shipping.carrier ? `${shipping.carrier} · ` : ''}${shipping.service} · ${shipping.days} dia(s)`
-                      : ''
+                  !cartRequiresShipping
+                    ? 'Entrega digital — arquivos liberados automaticamente após o pagamento'
+                    : checkout.fulfillmentMethod === 'pickup'
+                      ? `Retirada no local — Grátis · ${checkout.pickupChoice === 'uber_flash' ? 'você enviará um entregador' : 'você retirará pessoalmente'}`
+                      : shipping
+                        ? `${shipping.carrier ? `${shipping.carrier} · ` : ''}${shipping.service} · ${shipping.days} dia(s)`
+                        : ''
                 }
                 onlinePayment={onlinePayment}
                 loadingOnlinePayment={loadingOnlinePayment}
