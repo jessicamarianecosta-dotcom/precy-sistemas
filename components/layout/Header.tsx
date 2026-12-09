@@ -1,11 +1,13 @@
 'use client'
 
-import { Bell, Search, ChevronDown, Menu, AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
+import { Bell, Search, ChevronDown, Menu, AlertCircle, AlertTriangle, CheckCircle2, Info, X, Smartphone } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useSidebar } from '@/providers/SidebarProvider'
 import { useFinancialAlerts } from '@/hooks/useFinancialAlerts'
 import { useArtApprovalNotifications } from '@/hooks/useArtApprovalNotifications'
+import { useAppBadge } from '@/hooks/useAppBadge'
+import { usePushSubscription } from '@/hooks/usePushSubscription'
 import { useRouter } from 'next/navigation'
 import { clsx } from 'clsx'
 
@@ -29,6 +31,8 @@ export function Header({ title, subtitle }: Props) {
     markAsRead: markArtNotificationRead,
     markAllAsRead: markAllArtNotificationsRead,
   } = useArtApprovalNotifications()
+  useAppBadge(artUnreadCount)
+  const { state: pushState, loading: pushLoading, subscribe: subscribePush } = usePushSubscription()
 
   /* Fechar dropdown ao clicar fora */
   useEffect(() => {
@@ -132,6 +136,25 @@ export function Header({ title, subtitle }: Props) {
                     <X size={14} />
                   </button>
                 </div>
+
+                {pushState === 'available' && (
+                  <div className="flex items-center gap-3 p-3 border-b border-border dark:border-border-dark bg-primary-50/40 dark:bg-white/[0.02]">
+                    <div className="w-8 h-8 rounded-lg bg-primary-100 dark:bg-white/10 flex items-center justify-center flex-shrink-0">
+                      <Smartphone size={15} className="text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-text-primary dark:text-stone-100 leading-snug">Ativar aviso neste aparelho</p>
+                      <p className="text-[11px] text-text-muted dark:text-stone-400 mt-0.5 leading-snug">Recebe um aviso aqui mesmo com o Precy+ fechado — ative também no celular.</p>
+                    </div>
+                    <button
+                      onClick={() => subscribePush()}
+                      disabled={pushLoading}
+                      className="text-xs font-medium text-white bg-primary rounded-lg px-2.5 py-1.5 flex-shrink-0 disabled:opacity-60"
+                    >
+                      {pushLoading ? '...' : 'Ativar'}
+                    </button>
+                  </div>
+                )}
 
                 {artNotifications.length > 0 && (
                   <div className="border-b border-border dark:border-border-dark">

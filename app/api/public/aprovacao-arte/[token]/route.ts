@@ -3,6 +3,7 @@ import { createHash } from 'crypto'
 import { isIP } from 'net'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { ART_APPROVAL_CONSENT_TEXT, ART_FINISHING_INSTRUCTIONS, ART_FINISHING_INSTRUCTIONS_VERSION } from '@/lib/orders/digitalArtApproval'
+import { sendPushToCompany } from '@/lib/push/sendPush'
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 
@@ -135,6 +136,28 @@ export async function POST(req: Request, context: { params: Promise<{ token: str
       throw error
     }
     const row = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows
+
+    // Avisa no celular/desktop (Web Push) quem tiver notificação ativada
+    // nesta empresa. Best-effort: a resposta do cliente já foi salva pela
+    // RPC acima — uma falha aqui nunca pode derrubar essa resposta.
+    try {
+      const [{ data: artworkInfo }, { data: orderInfo }] = await Promise.all([
+        db.from('order_art_approval_artworks').select('label').eq('id', artworkId).maybeSingle(),
+        db.from('orders').select('order_number').eq('id', link.order_id).maybeSingle(),
+      ])
+      const label = artworkInfo?.label || 'arte'
+      const titleBase = response === 'aprovada' ? 'Arte aprovada pelo cliente' : 'Alteração solicitada pelo cliente'
+      const message = response === 'aprovada'
+        ? `O cliente aprovou a arte "${label}".`
+        : `O cliente solicitou alteração na arte "${label}"${note ? `: ${note}` : '.'}`
+      await sendPushToCompany(link.company_id, {
+        title: orderInfo?.order_number ? `${titleBase} · ${orderInfo.order_number}` : titleBase,
+        body: message,
+        url: `/pedidos?open=${link.order_id}`,
+        tag: `art-approval-${artworkId}`,
+      })
+    } catch (pushErr) { console.error('[public art approval:post] push falhou', pushErr) }
+
     return NextResponse.json({ ok: true, artworkStatus: row?.artwork_status ?? response, linkStatus: row?.link_status })
   } catch (e) { console.error('[public art approval:post]', e); return NextResponse.json({ error: 'Não foi possível registrar sua resposta.' }, { status: 500 }) }
 }

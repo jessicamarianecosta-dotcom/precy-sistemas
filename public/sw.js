@@ -29,3 +29,39 @@ self.addEventListener('fetch', (event) => {
     fetch(event.request).catch(() => caches.match(event.request))
   )
 })
+
+// Web Push: avisa fora do app (celular/desktop) quando o cliente aprova
+// ou pede alteração numa arte — ver app/api/public/aprovacao-arte/[token]
+// (que chama lib/push/sendPush.ts) para quem dispara isso.
+self.addEventListener('push', (event) => {
+  let payload = {}
+  try { payload = event.data ? event.data.json() : {} } catch {
+    payload = { title: 'Precy+', body: event.data ? event.data.text() : '' }
+  }
+  const title = payload.title || 'Precy+'
+  const options = {
+    body: payload.body || '',
+    icon: '/icons/icon-192x192.png',
+    badge: '/icons/icon-96x96.png',
+    data: { url: payload.url || '/dashboard' },
+    tag: payload.tag || 'precy-aviso',
+    renotify: true,
+  }
+  event.waitUntil(self.registration.showNotification(title, options))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const targetUrl = event.notification.data?.url || '/dashboard'
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsArr) => {
+      for (const client of clientsArr) {
+        if ('focus' in client) {
+          if ('navigate' in client) client.navigate(targetUrl).catch(() => {})
+          return client.focus()
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl)
+    })
+  )
+})
