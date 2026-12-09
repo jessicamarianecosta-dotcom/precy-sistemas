@@ -1,5 +1,12 @@
-import webpush from 'web-push'
+import * as webpushModule from 'web-push'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+
+// O pacote web-push é CommonJS puro (module.exports = WebPush). Dependendo de
+// como o bundler do Next empacota isso no servidor, `import webpush from` pode
+// resolver pro objeto errado (undefined.setVapidDetails) — pegando os dois
+// formatos possíveis aqui a gente nunca fica na mão.
+const webpush: typeof webpushModule =
+  (webpushModule as any).default ?? webpushModule
 
 const VAPID_PUBLIC  = process.env.VAPID_PUBLIC_KEY
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY

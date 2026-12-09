@@ -46,12 +46,23 @@ self.addEventListener('push', (event) => {
     data: { url: payload.url || '/dashboard' },
     tag: payload.tag || 'precy-aviso',
     renotify: true,
+    // Mantém a notificação na tela até a Jessica interagir (não some sozinha
+    // em poucos segundos) e vibra no celular — pedido dela de "algo pra
+    // chamar minha atenção na hora". O som é o som padrão do sistema: a
+    // Web Notification API não permite trocar o som, mas toca sozinho
+    // sempre que `silent` não é `true` (o caso aqui).
+    requireInteraction: true,
+    vibrate: [200, 100, 200],
+    actions: [{ action: 'fechar', title: 'Fechar' }],
   }
   event.waitUntil(self.registration.showNotification(title, options))
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  // Botão "Fechar": só dispensa a notificação, sem abrir nada.
+  if (event.action === 'fechar') return
+
   const targetUrl = event.notification.data?.url || '/dashboard'
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsArr) => {
