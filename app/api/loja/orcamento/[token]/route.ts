@@ -140,12 +140,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   if (budget.status === 'sent') viewUpdate.status = 'viewed'
   await db.from('budgets').update(viewUpdate).eq('id', budget.id)
 
-  // PIX: só exibido quando a modalidade escolhida no orçamento é PIX —
-  // nunca para boleto/cartão/outras, mesmo que a empresa tenha chave PIX
-  // cadastrada. Snapshot do próprio orçamento tem prioridade; cai para a
-  // chave atual da empresa só se o orçamento nunca teve uma gravada.
-  const isPixMethod = String(budget.payment_method || '').trim().toUpperCase() === 'PIX'
-  const pixKey = isPixMethod ? (budget.pix_key || budget.companies?.pix_key || null) : null
+  // PIX: snapshot do próprio orçamento tem prioridade; cai para a chave
+  // atual da empresa só se o orçamento nunca teve uma gravada.
+  const pixKey = budget.pix_key || budget.companies?.pix_key || null
   const pixType = budget.pix_type || budget.companies?.pix_type || null
   const pixLabel = budget.pix_label || budget.companies?.pix_label || budget.companies?.name || null
 

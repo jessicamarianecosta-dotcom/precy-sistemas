@@ -599,10 +599,6 @@ export default function OrcamentosPage() {
         updated_at:      new Date().toISOString(),
         payment_method:  payMethod||null,
         payment_description: payDesc.trim()||null,
-        // PIX: só grava chave/tipo/titular quando a modalidade escolhida É PIX —
-        // em qualquer outra modalidade (ou ao trocar de PIX para outra depois),
-        // limpa o snapshot para nunca exibir dados de PIX num boleto/cartão/etc.
-        ...(payMethod==='PIX' ? extractPixSnapshot(companyData) : {pix_type:null,pix_key:null,pix_label:null}),
         pay_condition:   payCondition||null,
         installments:    installments>1?installments:null,
         signal_amount:   (()=>{
@@ -653,10 +649,12 @@ export default function OrcamentosPage() {
         }
       }else{
         // INSERT novo orçamento
-        // PIX: snapshot já resolvido em extraPayload (só preenchido quando a
-        // modalidade escolhida é PIX — ver comentário acima).
+        // PIX: snapshot do que está configurado em Empresa AGORA — gravado só
+        // na criação, nunca reescrito numa edição futura (documento já emitido
+        // não deve mudar se o usuário trocar a chave depois nas Configurações).
+        const pixSnapshot = extractPixSnapshot(companyData)
         let budgetRes:any = await(supabase.from('budgets')as any)
-          .insert([{company_id:companyId!,...budgetPayload,budget_number:''}]).select('id').single()
+          .insert([{company_id:companyId!,...budgetPayload,...pixSnapshot,budget_number:''}]).select('id').single()
         // Se falhou por coluna inexistente (42703 = Postgres, PGRST204 = schema
         // cache do PostgREST — é o que normalmente aparece), tenta com payload base
         if(budgetRes?.error?.code==='42703'||(budgetRes?.error?.code==='PGRST204'&&/pix_(key|type|label)/.test(budgetRes.error.message||''))){
@@ -920,9 +918,8 @@ export default function OrcamentosPage() {
         production_days: b.production_days ?? null,
       }
       // Duplicar é criar um novo documento — leva o PIX configurado agora nas
-      // Configurações (só quando a modalidade copiada for PIX), não o
-      // snapshot congelado do orçamento original.
-      const pixSnapshot = b.payment_method === 'PIX' ? extractPixSnapshot(companyData) : {pix_type:null,pix_key:null,pix_label:null}
+      // Configurações, não o snapshot congelado do orçamento original.
+      const pixSnapshot = extractPixSnapshot(companyData)
 
       let insRes: any = await (supabase.from('budgets') as any)
         .insert([{ ...basePayload, ...extraPayload, ...pixSnapshot }]).select('id').single()

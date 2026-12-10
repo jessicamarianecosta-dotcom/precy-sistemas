@@ -660,7 +660,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
 </div>
 
 <!-- ── FORMA DE PAGAMENTO (PIX) ── -->
-${(bPay === 'PIX' && bPixKey) ? `
+${bPixKey ? `
 <div class="slbl">Forma de Pagamento</div>
 <div class="pix-w">
   <div class="pix-box">
