@@ -48,6 +48,30 @@ interface BudgetItem {
 interface NewClientData { name: string; phone: string; email: string }
 type Step = 1|2|3|4|5
 
+/* ── Busca de orçamentos: normalização (ignora acento/caixa) e helpers ── */
+function normText(s:unknown):string{
+  return String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()
+}
+function onlyDigits(s:unknown):string{
+  return String(s??'').replace(/\D/g,'')
+}
+/** Aceita "1.234,56" ou "1234.56" ou "1234,56" → número (ou null se não for valor). */
+function parseFlexibleNumber(s:string):number|null{
+  const cleaned=s.trim().replace(/[Rr]\$\s*/,'')
+  if(!/^[\d.,]+$/.test(cleaned))return null
+  const normalized=cleaned.includes(',')
+    ? cleaned.replace(/\./g,'').replace(',','.')
+    : cleaned
+  const n=Number(normalized)
+  return Number.isFinite(n)?n:null
+}
+/** true se o valor numérico "casa" com o termo buscado (como texto ou aproximado). */
+function numberMatches(value:number,query:number,queryRaw:string):boolean{
+  if(String(value).includes(queryRaw))return true
+  if(value.toFixed(2).includes(queryRaw))return true
+  return Math.abs(value-query)<0.005
+}
+
 const STATUS_CONFIG: Record<string,{label:string;badge:string;icon:React.ElementType}> = {
   draft:     { label:'Rascunho',     badge:'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300',    icon:Clock       },
   sent:      { label:'Enviado',      badge:'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',     icon:Send        },
@@ -83,7 +107,17 @@ const STEP_META=[
   {step:5,label:'Revisão',  icon:Eye       },
 ] as const
 
-const PAYMENT_OPTIONS=['PIX','Dinheiro','Cartão crédito','Cartão débito','Boleto','Transferência','Parcelado']
+const PAYMENT_OPTIONS=['PIX','Boleto','Cartão de crédito','Cartão de débito','Dinheiro','Transferência bancária','Outros']
+// Sugestões de descrição por modalidade — o usuário pode escolher uma ou escrever a sua.
+const PAYMENT_DESC_SUGGESTIONS:Record<string,string[]>={
+  'PIX':['PIX à vista','PIX com confirmação antecipada'],
+  'Boleto':['Boleto bancário — vencimento em 15 dias','Boleto bancário — vencimento em 30 dias'],
+  'Cartão de crédito':['Cartão de crédito em até 3x sem juros','Cartão de crédito em até 6x','Cartão de crédito à vista'],
+  'Cartão de débito':['Cartão de débito à vista'],
+  'Dinheiro':['Dinheiro na retirada','Dinheiro à vista'],
+  'Transferência bancária':['Transferência bancária à vista','Transferência bancária — confirmação antes da produção'],
+  'Outros':[],
+}
 const FINISHING_TYPE_OPTIONS=[
   'Em cartela','Em folhas','Em bobina','Dobrado','Enrolado','Recortado',
   'Separado por kits','Embalado individualmente','Embalado em pacote',
@@ -141,6 +175,7 @@ export default function OrcamentosPage() {
   // item cuja variação está sendo trocada (reabre o seletor para o mesmo produto)
   const [changeVariantItem,setChangeVariantItem]=useState<BudgetItem|null>(null)
   const [payMethod,setPayMethod]=useState('')
+  const [payDesc,setPayDesc]=useState('')
   const [payCondition,setPayCond]=useState<'avista'|'parcelado'|'entrada'|'prazo'>('avista')
   const [installments,setInstall]=useState(2)
   const [signalAmt,setSignalAmt]=useState(0)
@@ -192,6 +227,60 @@ export default function OrcamentosPage() {
       const r:any=await supabase.from('budgets').select('*,customers(name,email,phone,city,state,cpf_cnpj)').eq('company_id',companyId!).order('created_at',{ascending:false})
       return r?.data??[]
     },
+  })
+  // Nome/descrição/qtd/valor dos itens — usados só para a busca (ver filteredBudgets),
+  // já que a lista principal de orçamentos não traz os itens.
+  const {data:searchItems}=useQuery<any[]>({
+    queryKey:['budgets-search-items',companyId],enabled:!!companyId,
+    queryFn:async()=>{
+      const r:any=await supabase.from('budget_items')
+        .select('budget_id,name,description,quantity,unit_price,subtotal,budgets!inner(company_id)')
+        .eq('budgets.company_id',companyId!)
+      return r?.data??[]
+    },
+  })
+  const searchItemsByBudget=(searchItems??[]).reduce((acc:Record<string,any[]>,it:any)=>{
+    (acc[it.budget_id]??=[]).push(it)
+    return acc
+  },{} as Record<string,any[]>)
+  const [listSearch,setListSearch]=useState('')
+  const filteredBudgets=(budgets??[]).filter((b:any)=>{
+    const q=listSearch.trim()
+    if(!q)return true
+    const nq=normText(q)
+    const qDigits=onlyDigits(q)
+    const qNum=parseFlexibleNumber(q)
+    const cust=(b.customers as any)??{}
+    const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
+    // texto livre: cliente, e-mail, descrição, número, status, forma de pagamento, datas
+    const textFields=[
+      cust.name,cust.email,cust.city,cust.state,b.notes,b.budget_number,
+      cfg.label,b.payment_method,b.payment_description,
+      b.created_at?format(new Date(b.created_at),'dd/MM/yyyy'):'',
+      b.valid_until?format(new Date(b.valid_until),'dd/MM/yyyy'):'',
+    ]
+    if(textFields.some(f=>f&&normText(f).includes(nq)))return true
+    // telefone/whatsapp e CPF/CNPJ: compara só dígitos (ignora pontuação)
+    if(qDigits.length>=3){
+      const custDigits=onlyDigits(cust.phone)+' '+onlyDigits(cust.cpf_cnpj)
+      if(onlyDigits(custDigits).includes(qDigits))return true
+    }
+    // valores (total/subtotal) — aceita vírgula ou ponto
+    if(qNum!=null){
+      if(numberMatches(Number(b.total)||0,qNum,q))return true
+      if(numberMatches(Number(b.subtotal)||0,qNum,q))return true
+    }
+    // itens do orçamento: nome, descrição, quantidade, valor unitário
+    const items=searchItemsByBudget[b.id]??[]
+    return items.some((it:any)=>{
+      if(normText(it.name).includes(nq)||normText(it.description).includes(nq))return true
+      if(qNum!=null){
+        if(numberMatches(Number(it.quantity)||0,qNum,q))return true
+        if(numberMatches(Number(it.unit_price)||0,qNum,q))return true
+        if(numberMatches(Number(it.subtotal)||0,qNum,q))return true
+      }
+      return false
+    })
   })
   const {data:customers}=useQuery<any[]>({
     queryKey:['customers-select',companyId],enabled:!!companyId,
@@ -247,7 +336,7 @@ export default function OrcamentosPage() {
     setOpenedAsEdit(false);setAutoCreatedDraftId(null);ensureBudgetIdRef.current=null
     setStep(1);setItems([]);setPersistedItemIds(new Set());setClientId('');setClientSearch('');setNewClient({name:'',phone:'',email:''})
     setBalcaoClient({name:'Cliente Balcão',phone:''})
-    setClientMode('existing');setGlobalDisc(0);setPayMethod('');setPayCond('avista')
+    setClientMode('existing');setGlobalDisc(0);setPayMethod('');setPayDesc('');setPayCond('avista')
     setInstall(2);setSignalAmt(0);setSignalMode('value');setSignalPct(50)
     setPrazoType('dias');setPrazoDays(30);setPrazoDate('');setIssueDate(new Date())
     setDelivType('pickup');setDelivFee(0);setDelivAddr('');setValidUntil(format(addDays(new Date(),20),'yyyy-MM-dd'))
@@ -293,6 +382,7 @@ export default function OrcamentosPage() {
     setGlobalDisc(Number(b.discount)||0)
     // Pagamento
     setPayMethod((b as any).payment_method||'')
+    setPayDesc((b as any).payment_description||'')
     setPayCond(((b as any).pay_condition as typeof payCondition)||'avista')
     setInstall(Number((b as any).installments)||2)
     setSignalAmt(Number((b as any).signal_amount)||0)
@@ -508,6 +598,11 @@ export default function OrcamentosPage() {
       const extraPayload={
         updated_at:      new Date().toISOString(),
         payment_method:  payMethod||null,
+        payment_description: payDesc.trim()||null,
+        // PIX: só grava chave/tipo/titular quando a modalidade escolhida É PIX —
+        // em qualquer outra modalidade (ou ao trocar de PIX para outra depois),
+        // limpa o snapshot para nunca exibir dados de PIX num boleto/cartão/etc.
+        ...(payMethod==='PIX' ? extractPixSnapshot(companyData) : {pix_type:null,pix_key:null,pix_label:null}),
         pay_condition:   payCondition||null,
         installments:    installments>1?installments:null,
         signal_amount:   (()=>{
@@ -558,12 +653,10 @@ export default function OrcamentosPage() {
         }
       }else{
         // INSERT novo orçamento
-        // PIX: snapshot do que está configurado em Empresa AGORA — gravado só
-        // na criação, nunca reescrito numa edição futura (documento já emitido
-        // não deve mudar se o usuário trocar a chave depois nas Configurações).
-        const pixSnapshot = extractPixSnapshot(companyData)
+        // PIX: snapshot já resolvido em extraPayload (só preenchido quando a
+        // modalidade escolhida é PIX — ver comentário acima).
         let budgetRes:any = await(supabase.from('budgets')as any)
-          .insert([{company_id:companyId!,...budgetPayload,...pixSnapshot,budget_number:''}]).select('id').single()
+          .insert([{company_id:companyId!,...budgetPayload,budget_number:''}]).select('id').single()
         // Se falhou por coluna inexistente (42703 = Postgres, PGRST204 = schema
         // cache do PostgREST — é o que normalmente aparece), tenta com payload base
         if(budgetRes?.error?.code==='42703'||(budgetRes?.error?.code==='PGRST204'&&/pix_(key|type|label)/.test(budgetRes.error.message||''))){
@@ -813,6 +906,7 @@ export default function OrcamentosPage() {
       }
       const extraPayload = {
         payment_method:  b.payment_method ?? null,
+        payment_description: b.payment_description ?? null,
         pay_condition:   b.pay_condition ?? null,
         installments:    b.installments ?? null,
         signal_amount:   b.signal_amount ?? null,
@@ -826,8 +920,9 @@ export default function OrcamentosPage() {
         production_days: b.production_days ?? null,
       }
       // Duplicar é criar um novo documento — leva o PIX configurado agora nas
-      // Configurações, não o snapshot congelado do orçamento original.
-      const pixSnapshot = extractPixSnapshot(companyData)
+      // Configurações (só quando a modalidade copiada for PIX), não o
+      // snapshot congelado do orçamento original.
+      const pixSnapshot = b.payment_method === 'PIX' ? extractPixSnapshot(companyData) : {pix_type:null,pix_key:null,pix_label:null}
 
       let insRes: any = await (supabase.from('budgets') as any)
         .insert([{ ...basePayload, ...extraPayload, ...pixSnapshot }]).select('id').single()
@@ -877,8 +972,27 @@ export default function OrcamentosPage() {
       <Header title="Orçamentos" subtitle="Crie e envie orçamentos profissionais"/>
       <div className="p-3 sm:p-5 lg:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <p className="text-sm text-text-secondary dark:text-stone-400">{budgets?.length??0} orçamento{budgets?.length!==1?'s':''}</p>
+          <p className="text-sm text-text-secondary dark:text-stone-400">
+            {filteredBudgets.length} de {budgets?.length??0} orçamento{budgets?.length!==1?'s':''}
+          </p>
           <button onClick={openWizard} className="btn-primary flex items-center gap-2 flex-shrink-0"><Plus size={16}/>Novo Orçamento</button>
+        </div>
+
+        <div className="relative">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted"/>
+          <input
+            type="text"
+            className="input pl-10 pr-9"
+            placeholder="Buscar por cliente, telefone, CPF/CNPJ, produto, número, valor, data, status..."
+            value={listSearch}
+            onChange={e=>setListSearch(e.target.value)}
+          />
+          {listSearch&&(
+            <button type="button" onClick={()=>setListSearch('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-primary transition-colors" aria-label="Limpar busca">
+              <X size={15}/>
+            </button>
+          )}
         </div>
 
         {/* ── Card informativo fiscal ── */}
@@ -893,10 +1007,12 @@ export default function OrcamentosPage() {
         <div className="card p-0 overflow-hidden">
           {isLoading?(<div className="p-6"><SkeletonTable rows={4}/></div>):!budgets?.length?(
             <EmptyState icon={FileText} title="Nenhum orçamento ainda" description="Crie orçamentos profissionais com PDF para enviar aos seus clientes." action={{label:'+ Novo Orçamento',onClick:openWizard}}/>
+          ):!filteredBudgets.length?(
+            <EmptyState icon={Search} title="Nenhum orçamento encontrado" description="Tente outro termo de busca." action={{label:'Limpar busca',onClick:()=>setListSearch('')}}/>
           ):(
             <>
               <div className="md:hidden divide-y divide-border dark:divide-border-dark">
-                {budgets.map((b:any)=>{
+                {filteredBudgets.map((b:any)=>{
                   const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
                   return(
                     <div key={b.id} className="p-4">
@@ -956,7 +1072,7 @@ export default function OrcamentosPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {budgets.map((b:any)=>{
+                    {filteredBudgets.map((b:any)=>{
                       const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
                       const Ic=cfg.icon
                       return(
@@ -1270,6 +1386,22 @@ export default function OrcamentosPage() {
                         <Info size={12} className="flex-shrink-0"/>
                         PIX não configurado. Cadastre sua chave em Configurações → Empresa para que ela apareça automaticamente no orçamento.
                       </p>
+                    )}
+                    {!!payMethod&&(
+                      <div className="mt-3 space-y-2">
+                        {PAYMENT_DESC_SUGGESTIONS[payMethod]?.length>0&&(
+                          <div className="flex flex-wrap gap-1.5">
+                            {PAYMENT_DESC_SUGGESTIONS[payMethod].map(s=>(
+                              <button key={s} type="button" onClick={()=>setPayDesc(s)}
+                                className={clsx('px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors',payDesc===s?'border-primary bg-primary-50 text-primary dark:bg-primary/10':'border-border dark:border-stone-700 text-text-muted hover:border-primary/50')}>
+                                {s}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <input type="text" className="input text-sm" placeholder="Descrição da forma de pagamento (opcional) — ex.: Boleto bancário, vencimento em 15 dias"
+                          value={payDesc} onChange={e=>setPayDesc(e.target.value)} maxLength={200}/>
+                      </div>
                     )}
                   </div>
                   <div>

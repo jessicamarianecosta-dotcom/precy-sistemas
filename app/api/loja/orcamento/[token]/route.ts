@@ -29,7 +29,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     .from('budgets')
     .select(`
       id, budget_number, status, subtotal, discount, total, notes, valid_until,
-      payment_method, pay_condition, installments, signal_amount,
+      payment_method, payment_description, pay_condition, installments, signal_amount,
       delivery_type, delivery_fee, delivery_addr, delivery_days, production_days,
       prazo_type, prazo_dias, prazo_due_date,
       pix_type, pix_key, pix_label, pix_txid, payment_status,
@@ -140,9 +140,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   if (budget.status === 'sent') viewUpdate.status = 'viewed'
   await db.from('budgets').update(viewUpdate).eq('id', budget.id)
 
-  // PIX: snapshot do próprio orçamento tem prioridade; cai para a chave
-  // atual da empresa só se o orçamento nunca teve uma gravada.
-  const pixKey = budget.pix_key || budget.companies?.pix_key || null
+  // PIX: só exibido quando a modalidade escolhida no orçamento é PIX —
+  // nunca para boleto/cartão/outras, mesmo que a empresa tenha chave PIX
+  // cadastrada. Snapshot do próprio orçamento tem prioridade; cai para a
+  // chave atual da empresa só se o orçamento nunca teve uma gravada.
+  const isPixMethod = String(budget.payment_method || '').trim().toUpperCase() === 'PIX'
+  const pixKey = isPixMethod ? (budget.pix_key || budget.companies?.pix_key || null) : null
   const pixType = budget.pix_type || budget.companies?.pix_type || null
   const pixLabel = budget.pix_label || budget.companies?.pix_label || budget.companies?.name || null
 
@@ -185,6 +188,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       valid_until: budget.valid_until,
       created_at: budget.created_at,
       payment_method: budget.payment_method,
+      payment_description: budget.payment_description,
       pay_condition: budget.pay_condition,
       installments: budget.installments,
       signal_amount: budget.signal_amount,

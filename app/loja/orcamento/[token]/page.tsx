@@ -44,6 +44,7 @@ interface BudgetOut {
   valid_until: string | null
   created_at: string
   payment_method: string | null
+  payment_description: string | null
   pay_condition: string | null
   installments: number | null
   signal_amount: number | null
@@ -158,20 +159,23 @@ function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
 
 function paymentConditionText(b: BudgetOut): string {
   const base = b.payment_method || ''
-  if (b.pay_condition === 'avista') return (base ? base + ' — ' : '') + 'À vista'
-  if (b.pay_condition === 'parcelado' && b.installments && b.installments > 1) {
-    return (base ? base + ' — ' : '') + `${b.installments}x de ${formatCurrency(b.total / b.installments)}`
-  }
-  if (b.pay_condition === 'entrada' && b.signal_amount) {
-    const pct = b.total > 0 ? Math.round((Number(b.signal_amount) / b.total) * 1000) / 10 : 0
-    return (base ? base + ' — ' : '') + `Entrada de ${formatCurrency(b.signal_amount)} (${pct}%)`
-  }
-  if (b.pay_condition === 'prazo') {
-    if (b.prazo_type === 'data' && b.prazo_due_date) return 'Até ' + new Date(b.prazo_due_date).toLocaleDateString('pt-BR')
-    if (b.prazo_dias) return `${b.prazo_dias} dias`
-    return 'A prazo'
-  }
-  return base || b.pay_condition || ''
+  const line = (() => {
+    if (b.pay_condition === 'avista') return (base ? base + ' — ' : '') + 'À vista'
+    if (b.pay_condition === 'parcelado' && b.installments && b.installments > 1) {
+      return (base ? base + ' — ' : '') + `${b.installments}x de ${formatCurrency(b.total / b.installments)}`
+    }
+    if (b.pay_condition === 'entrada' && b.signal_amount) {
+      const pct = b.total > 0 ? Math.round((Number(b.signal_amount) / b.total) * 1000) / 10 : 0
+      return (base ? base + ' — ' : '') + `Entrada de ${formatCurrency(b.signal_amount)} (${pct}%)`
+    }
+    if (b.pay_condition === 'prazo') {
+      if (b.prazo_type === 'data' && b.prazo_due_date) return 'Até ' + new Date(b.prazo_due_date).toLocaleDateString('pt-BR')
+      if (b.prazo_dias) return `${b.prazo_dias} dias`
+      return 'A prazo'
+    }
+    return base || b.pay_condition || ''
+  })()
+  return line + (b.payment_description ? (line ? ' · ' : '') + b.payment_description : '')
 }
 
 export default function OrcamentoPublicoPage() {
@@ -246,7 +250,7 @@ export default function OrcamentoPublicoPage() {
   const sigPct = sig > 0 && b.total > 0 ? Math.round((sig / b.total) * 1000) / 10 : 0
   const remaining = Math.max(0, b.total - sig)
 
-  const hasPaymentOrDelivery = !!(b.payment_method || b.pay_condition || b.delivery_type || b.production_days || b.delivery_days)
+  const hasPaymentOrDelivery = !!(b.payment_method || b.payment_description || b.pay_condition || b.delivery_type || b.production_days || b.delivery_days)
   const hasClientInfo = !!(b.customer_name || b.customer_phone || b.customer_email || b.customer_cpf_cnpj || b.customer_city || b.customer_address)
 
   return (
@@ -398,7 +402,7 @@ export default function OrcamentoPublicoPage() {
 
           {hasPaymentOrDelivery && (
             <div className="pt-2 space-y-1.5 text-xs text-stone-500 dark:text-stone-400 border-t border-stone-100 dark:border-stone-800 mt-1">
-              {(b.payment_method || b.pay_condition) && (
+              {(b.payment_method || b.payment_description || b.pay_condition) && (
                 <p className="flex items-start gap-1.5"><CreditCard size={13} className="flex-shrink-0 mt-0.5" />
                   <span className="break-words">Pagamento: {paymentConditionText(b)}</span>
                 </p>

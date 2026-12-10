@@ -1094,8 +1094,14 @@ function PedidosPage() {
       let orderId = editingId
       let orderNumber: string | null = null
       if (editingId) {
+        // Mesma regra do insert: só mantém/grava PIX se a forma de pagamento
+        // atual do pedido É pix — evita herdar PIX de uma edição anterior ao
+        // trocar para boleto/cartão/outra modalidade.
+        const pixSnapshot = String(payload.payment_method || '').trim().toLowerCase() === 'pix'
+          ? extractPixSnapshot(companyData)
+          : { pix_type: null, pix_key: null, pix_label: null }
         const { error } = await (supabase.from('orders') as any)
-          .update({ ...payload, updated_at: new Date().toISOString() })
+          .update({ ...payload, ...pixSnapshot, updated_at: new Date().toISOString() })
           .eq('id', editingId)
         if (error) throw new Error(error.message)
 
@@ -1107,8 +1113,12 @@ function PedidosPage() {
         await recalcOrderPaymentStatus(supabase, editingId, companyId!, payload.total, currentOrder?.paid_at ?? null)
       } else {
         // PIX: snapshot do que está configurado em Empresa agora — gravado só
-        // na criação do pedido, nunca reescrito numa edição futura.
-        const pixSnapshot = extractPixSnapshot(companyData)
+        // na criação do pedido, nunca reescrito numa edição futura. Só grava
+        // quando a forma de pagamento escolhida É pix — em qualquer outra
+        // modalidade (boleto, cartão, dinheiro...) nunca deve exibir PIX.
+        const pixSnapshot = String(payload.payment_method || '').trim().toLowerCase() === 'pix'
+          ? extractPixSnapshot(companyData)
+          : { pix_type: null, pix_key: null, pix_label: null }
         let { data: created, error } = await (supabase.from('orders') as any)
           .insert([{ ...payload, ...pixSnapshot, company_id: companyId!, order_number: '' }])
           .select('id, order_number')

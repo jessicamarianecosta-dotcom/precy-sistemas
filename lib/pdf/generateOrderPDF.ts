@@ -73,7 +73,10 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
   const oPaidAt = D(o.paid_at)
 
   /* ── PIX (snapshot gravado no pedido no momento da criação) ── */
-  const oPixKey  = X(o.pix_key ?? '')
+  // Só exibe quando a forma de pagamento do pedido É pix — nunca para
+  // boleto/cartão/dinheiro/outras, mesmo que exista um snapshot antigo.
+  const oIsPixMethod = String(o.payment_method ?? '').trim().toLowerCase() === 'pix'
+  const oPixKey  = oIsPixMethod ? X(o.pix_key ?? '') : ''
   const oPixType = pixTypeLabel(o.pix_type as string | undefined)
   const oPixLbl  = X(o.pix_label ?? '')
 

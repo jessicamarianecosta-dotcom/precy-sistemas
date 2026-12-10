@@ -41,6 +41,7 @@ export function generatePublicBudgetPDF(data: PublicBudgetPrintData): void {
       notes: b.notes,
       status: b.status,
       paymentMethod: b.payment_method,
+      paymentDescription: b.payment_description,
       payCondition: b.pay_condition,
       installments: b.installments,
       signalAmount: b.signal_amount,

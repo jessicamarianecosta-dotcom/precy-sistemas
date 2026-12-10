@@ -31,8 +31,12 @@ export async function generateBudgetPDF({ budget, items, company, fileName, artF
   const cust = b.customers as any ?? {}
 
   /* ── QR Code Pix (BR Code/EMV) — mesmo payload exibido no orçamento público ── */
+  // Só gera/exibe PIX quando a modalidade escolhida é PIX — nunca para
+  // boleto/cartão/outras, mesmo que o orçamento tenha um snapshot de PIX
+  // gravado (ex.: modalidade alterada depois da criação).
+  const isPixMethod = String(b.payment_method || '').trim().toUpperCase() === 'PIX'
   let bPixQrCode = ''
-  if (b.pix_key) {
+  if (isPixMethod && b.pix_key) {
     try {
       const pixAmount = b.pay_condition === 'entrada' && (Number(b.signal_amount) || 0) > 0
         ? Number(b.signal_amount)
@@ -79,6 +83,7 @@ export async function generateBudgetPDF({ budget, items, company, fileName, artF
       notes: b.notes,
       status: b.status,
       paymentMethod: b.payment_method,
+      paymentDescription: b.payment_description,
       payCondition: b.pay_condition,
       installments: b.installments,
       signalAmount: Number(b.signal_amount) || Number(b.signal_amt) || 0,
@@ -94,7 +99,7 @@ export async function generateBudgetPDF({ budget, items, company, fileName, artF
       discount: b.discount,
       additionalCharges: b.additional_charges,
       total: b.total,
-      pixKey: b.pix_key,
+      pixKey: isPixMethod ? b.pix_key : null,
       pixType: b.pix_type,
       pixLabel: b.pix_label,
       pixQrCodeDataUrl: bPixQrCode,

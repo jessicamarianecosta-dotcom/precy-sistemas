@@ -79,6 +79,7 @@ export async function convertBudgetToOrder(
       status: 'pending',
       payment_status: 'pending',
       payment_method: b.payment_method || null,
+      payment_description: b.payment_description || null,
       subtotal: Number(b.subtotal) || 0,
       discount: Number(b.discount) || 0,
       total: orderTotal,

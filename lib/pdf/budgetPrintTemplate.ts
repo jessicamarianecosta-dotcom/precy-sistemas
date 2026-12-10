@@ -66,6 +66,7 @@ export interface BudgetPrintVM {
     notes?: unknown
     status?: unknown
     paymentMethod?: unknown
+    paymentDescription?: unknown
     payCondition?: unknown
     installments?: unknown
     signalAmount?: unknown
@@ -136,6 +137,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   const bNotes  = X(b.notes ?? '')
   const bStatus = String(b.status ?? 'draft')
   const bPay        = X(b.paymentMethod ?? '')
+  const bPayDesc    = X(b.paymentDescription ?? '')
   const bPayCond    = X(b.payCondition  ?? '')
   const bInstall    = Number(b.installments) || 0
   const bSig        = Number(b.signalAmount) || 0
@@ -521,25 +523,28 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   <div class="bot-l">
     ${(bPay || bPayCond || bDelTyp || bDelDay || bPrdDay || bValid) ? `
     <div class="cblock">
-      ${(bPay || bPayCond) ? `
+      ${(bPay || bPayCond || bPayDesc) ? `
       <div class="crow">
         <span class="ck">Pagamento</span>
         <span class="cv">${(() => {
           const base = bPay || ''
-          if (bPayCond === 'avista')
-            return (base ? base + ' — ' : '') + 'À vista'
-          if (bPayCond === 'parcelado' && bInstall > 1)
-            return (base ? base + ' — ' : '') + bInstall + 'x de ' + R(bTot / bInstall)
-          if (bPayCond === 'entrada' && bSig > 0) {
-            const pct = bTot > 0 ? Math.round((bSig/bTot)*100*10)/10 : 0
-            return (base ? base + ' — ' : '') + 'Entrada de ' + R(bSig) + ' (' + pct + '%)'
-          }
-          if (bPayCond === 'prazo') {
-            if (bPrazoType === 'data' && bPrazoDue) return 'Até ' + bPrazoDue
-            if (bPrazoDias > 0) return bPrazoDias + ' dias'
-            return 'A prazo'
-          }
-          return base || bPayCond
+          const line = (() => {
+            if (bPayCond === 'avista')
+              return (base ? base + ' — ' : '') + 'À vista'
+            if (bPayCond === 'parcelado' && bInstall > 1)
+              return (base ? base + ' — ' : '') + bInstall + 'x de ' + R(bTot / bInstall)
+            if (bPayCond === 'entrada' && bSig > 0) {
+              const pct = bTot > 0 ? Math.round((bSig/bTot)*100*10)/10 : 0
+              return (base ? base + ' — ' : '') + 'Entrada de ' + R(bSig) + ' (' + pct + '%)'
+            }
+            if (bPayCond === 'prazo') {
+              if (bPrazoType === 'data' && bPrazoDue) return 'Até ' + bPrazoDue
+              if (bPrazoDias > 0) return bPrazoDias + ' dias'
+              return 'A prazo'
+            }
+            return base || bPayCond
+          })()
+          return line + (bPayDesc ? (line ? ' · ' : '') + bPayDesc : '')
         })()}</span>
       </div>` : ''}
       ${(bPayCond === 'prazo' && bPrazoType !== 'data' && bPrazoDue) ? `
@@ -655,7 +660,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
 </div>
 
 <!-- ── FORMA DE PAGAMENTO (PIX) ── -->
-${bPixKey ? `
+${(bPay === 'PIX' && bPixKey) ? `
 <div class="slbl">Forma de Pagamento</div>
 <div class="pix-w">
   <div class="pix-box">
