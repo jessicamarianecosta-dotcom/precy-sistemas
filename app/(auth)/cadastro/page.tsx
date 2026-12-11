@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
@@ -16,22 +16,30 @@ const TRIAL_PLAN_OPTIONS: { id: TrialPlan; label: string; price: string; desc: s
   { id: 'pro',       label: 'Pro',       price: 'R$ 47/mês',  desc: 'Financeiro avançado e Biblioteca Precy+' },
 ]
 
-const cadastroSchema = z.object({
-  name:            z.string().min(2, 'Nome deve ter ao menos 2 caracteres'),
-  company_name:    z.string().min(2, 'Nome do negócio deve ter ao menos 2 caracteres'),
-  email:           z.string().email('E-mail inválido'),
-  password:        z.string().min(6, 'Senha deve ter ao menos 6 caracteres'),
-  confirmPassword: z.string(),
-  termsAccepted:   z.boolean(),
-}).refine(data => data.password === data.confirmPassword, {
-  message: 'As senhas não coincidem',
-  path: ['confirmPassword'],
-}).refine(data => data.termsAccepted === true, {
-  message: 'Você precisa aceitar os Termos de Uso e a Política de Privacidade para criar sua conta.',
-  path: ['termsAccepted'],
-})
+// Quem chega aqui a partir de um convite de equipe (/convite/[token] ->
+// "Criar conta") está só criando um login pessoal para entrar na empresa
+// do convite — não uma empresa própria. Nesse caso "Nome do negócio" e
+// "Qual plano testar" não fazem sentido e o campo vira opcional/ignorado.
+function buildCadastroSchema(isInvite: boolean) {
+  return z.object({
+    name:            z.string().min(2, 'Nome deve ter ao menos 2 caracteres'),
+    company_name:    isInvite
+      ? z.string().optional()
+      : z.string().min(2, 'Nome do negócio deve ter ao menos 2 caracteres'),
+    email:           z.string().email('E-mail inválido'),
+    password:        z.string().min(6, 'Senha deve ter ao menos 6 caracteres'),
+    confirmPassword: z.string(),
+    termsAccepted:   z.boolean(),
+  }).refine(data => data.password === data.confirmPassword, {
+    message: 'As senhas não coincidem',
+    path: ['confirmPassword'],
+  }).refine(data => data.termsAccepted === true, {
+    message: 'Você precisa aceitar os Termos de Uso e a Política de Privacidade para criar sua conta.',
+    path: ['termsAccepted'],
+  })
+}
 
-type CadastroForm = z.infer<typeof cadastroSchema>
+type CadastroForm = z.infer<ReturnType<typeof buildCadastroSchema>>
 
 // Só aceita caminho relativo interno (evita open redirect via ?redirect=//evil.com
 // ou ?redirect=https://evil.com) — mesma regra de app/(auth)/login/page.tsx.
@@ -62,6 +70,10 @@ function CadastroForm() {
   const [step,         setStep]         = useState<string>('Criando conta...')
   const [trialPlan,    setTrialPlan]    = useState<TrialPlan>('essencial')
 
+  const redirectParam = searchParams.get('redirect')
+  const isInviteFlow = !!redirectParam && redirectParam.startsWith('/convite/')
+
+  const cadastroSchema = useMemo(() => buildCadastroSchema(isInviteFlow), [isInviteFlow])
   const { register, handleSubmit, formState: { errors } } = useForm<CadastroForm>({
     resolver: zodResolver(cadastroSchema),
   })
@@ -154,7 +166,7 @@ function CadastroForm() {
           Conta criada! 🎉
         </h2>
         <p className="text-text-secondary dark:text-stone-400">
-          Redirecionando para o dashboard...
+          {isInviteFlow ? 'Entrando na equipe...' : 'Redirecionando para o dashboard...'}
         </p>
       </div>
     )
@@ -164,10 +176,12 @@ function CadastroForm() {
     <div className="card animate-fadeIn">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-text-primary dark:text-stone-100 mb-1">
-          Criar conta grátis ✨
+          {isInviteFlow ? 'Criar seu acesso' : 'Criar conta grátis ✨'}
         </h1>
         <p className="text-sm text-text-secondary dark:text-stone-400">
-          7 dias grátis, sem cartão de crédito
+          {isInviteFlow
+            ? 'Crie seu e-mail e senha para entrar na equipe que te convidou.'
+            : '7 dias grátis, sem cartão de crédito'}
         </p>
       </div>
 
@@ -182,15 +196,18 @@ function CadastroForm() {
           {errors.name && <p className="mt-1 text-xs text-error">{errors.name.message}</p>}
         </div>
 
-        {/* Nome do negócio */}
-        <div>
-          <label className="block text-sm font-medium text-text-primary dark:text-stone-200 mb-1.5">
-            Nome do seu negócio
-          </label>
-          <input type="text" placeholder="Ex: Ateliê da Maria"
-            className="input" {...register('company_name')} />
-          {errors.company_name && <p className="mt-1 text-xs text-error">{errors.company_name.message}</p>}
-        </div>
+        {/* Nome do negócio — não se aplica a quem está aceitando um convite
+            de equipe: essa pessoa entra na empresa que já existe. */}
+        {!isInviteFlow && (
+          <div>
+            <label className="block text-sm font-medium text-text-primary dark:text-stone-200 mb-1.5">
+              Nome do seu negócio
+            </label>
+            <input type="text" placeholder="Ex: Ateliê da Maria"
+              className="input" {...register('company_name')} />
+            {errors.company_name && <p className="mt-1 text-xs text-error">{errors.company_name.message}</p>}
+          </div>
+        )}
 
         {/* E-mail */}
         <div>
@@ -228,41 +245,44 @@ function CadastroForm() {
           {errors.confirmPassword && <p className="mt-1 text-xs text-error">{errors.confirmPassword.message}</p>}
         </div>
 
-        {/* Qual plano testar durante os 7 dias grátis */}
-        <div>
-          <label className="block text-sm font-medium text-text-primary dark:text-stone-200 mb-1.5">
-            Qual plano você quer testar?
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {TRIAL_PLAN_OPTIONS.map(opt => {
-              const selected = trialPlan === opt.id
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setTrialPlan(opt.id)}
-                  className={`relative text-left rounded-xl border-2 p-3 transition-all ${
-                    selected
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border dark:border-[#3A3028] hover:border-primary/40'
-                  }`}
-                >
-                  {selected && (
-                    <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-primary flex items-center justify-center">
-                      <Check size={10} className="text-white" strokeWidth={3} />
-                    </span>
-                  )}
-                  <p className="text-sm font-bold text-text-primary dark:text-stone-100">{opt.label}</p>
-                  <p className="text-xs text-text-muted dark:text-stone-500">{opt.price}</p>
-                  <p className="text-xs text-text-secondary dark:text-stone-400 mt-1">{opt.desc}</p>
-                </button>
-              )
-            })}
+        {/* Qual plano testar durante os 7 dias grátis — também não se aplica
+            a quem entra via convite: ela usa o plano da empresa que já existe. */}
+        {!isInviteFlow && (
+          <div>
+            <label className="block text-sm font-medium text-text-primary dark:text-stone-200 mb-1.5">
+              Qual plano você quer testar?
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {TRIAL_PLAN_OPTIONS.map(opt => {
+                const selected = trialPlan === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTrialPlan(opt.id)}
+                    className={`relative text-left rounded-xl border-2 p-3 transition-all ${
+                      selected
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border dark:border-[#3A3028] hover:border-primary/40'
+                    }`}
+                  >
+                    {selected && (
+                      <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-primary flex items-center justify-center">
+                        <Check size={10} className="text-white" strokeWidth={3} />
+                      </span>
+                    )}
+                    <p className="text-sm font-bold text-text-primary dark:text-stone-100">{opt.label}</p>
+                    <p className="text-xs text-text-muted dark:text-stone-500">{opt.price}</p>
+                    <p className="text-xs text-text-secondary dark:text-stone-400 mt-1">{opt.desc}</p>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-1.5 text-xs text-text-muted dark:text-stone-500">
+              Durante os 7 dias grátis você vê exatamente o que o plano escolhido libera. Pode trocar depois, sem perder nada.
+            </p>
           </div>
-          <p className="mt-1.5 text-xs text-text-muted dark:text-stone-500">
-            Durante os 7 dias grátis você vê exatamente o que o plano escolhido libera. Pode trocar depois, sem perder nada.
-          </p>
-        </div>
+        )}
 
         {/* Aceite de Termos/Privacidade */}
         <div>
@@ -298,7 +318,7 @@ function CadastroForm() {
         <button type="submit" disabled={isLoading}
           className="btn-primary w-full flex items-center justify-center gap-2 py-3 mt-2 min-h-[44px]">
           {isLoading ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
-          {isLoading ? step : 'Criar conta grátis'}
+          {isLoading ? step : (isInviteFlow ? 'Criar acesso e entrar na equipe' : 'Criar conta grátis')}
         </button>
       </form>
 
@@ -307,13 +327,17 @@ function CadastroForm() {
         <Link href="/login" className="text-primary font-medium hover:underline">Entrar</Link>
       </p>
 
-      <div className="mt-4 text-center">
-        <span className="badge badge-success text-xs">✨ 7 dias grátis • Sem cartão de crédito</span>
-      </div>
+      {!isInviteFlow && (
+        <>
+          <div className="mt-4 text-center">
+            <span className="badge badge-success text-xs">✨ 7 dias grátis • Sem cartão de crédito</span>
+          </div>
 
-      <p className="mt-3 text-center text-xs text-text-muted dark:text-stone-500">
-        <Link href="/reembolso" className="text-primary hover:underline">Política de Reembolso</Link>
-      </p>
+          <p className="mt-3 text-center text-xs text-text-muted dark:text-stone-500">
+            <Link href="/reembolso" className="text-primary hover:underline">Política de Reembolso</Link>
+          </p>
+        </>
+      )}
     </div>
   )
 }
