@@ -6,6 +6,7 @@ import { useRouter }    from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { PLANS } from '@/lib/stripe/plans'
 import { getProductDisplayName } from '@/lib/branding/productName'
+import { useCompanyId } from '@/hooks/useCompanyId'
 
 const POLL_INTERVAL_MS = 2500
 const MAX_POLL_MS      = 5 * 60 * 1000 // 5min — nunca fica pra sempre
@@ -38,6 +39,7 @@ export default function TrialExpiradaPage() {
   const router   = useRouter()
   const queryClient = useQueryClient()
   const startedAt = useRef(Date.now())
+  const { companyId } = useCompanyId()
 
   // Enquanto o usuário estiver nesta tela, confere periodicamente se o
   // pagamento já foi aprovado (ex.: pagou em outra aba, ou o webhook
@@ -53,15 +55,14 @@ export default function TrialExpiradaPage() {
         return
       }
 
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
+      // Por companyId (não user_id): um colaborador de equipe não é dono da
+      // linha em companies, então essa busca nunca encontrava nada pra ele.
+      if (!companyId) return
 
       const { data } = await supabase
         .from('companies')
         .select('subscription_status, trial_end, current_period_end, grace_period_end')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: true })
-        .limit(1)
+        .eq('id', companyId)
         .maybeSingle()
 
       if (data && !isStillBlocked(data as CompanyRow)) {

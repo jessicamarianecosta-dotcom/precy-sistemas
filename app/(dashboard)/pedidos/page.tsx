@@ -429,14 +429,16 @@ function PedidosPage() {
   const [companyData, setCompanyData] = useState<Record<string, unknown> | null>(null)
 
   useEffect(() => {
+    // Por companyId (não user_id): um colaborador de equipe não é dono da
+    // linha em companies, então buscar por user_id sempre retornava vazio
+    // pra ele e quebrava endereço/PIX etc. nos PDFs e no WhatsApp.
+    if (!companyId) return
     async function loadCompany() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const r: any = await supabase.from('companies').select('*').eq('user_id', user.id).single()
+      const r: any = await (supabase.from('companies') as any).select('*').eq('id', companyId).single()
       if (r?.data?.id) setCompanyData(r.data)
     }
     loadCompany()
-  }, [])
+  }, [companyId])
 
   const companyAddress = (companyData?.address as string) || null
 

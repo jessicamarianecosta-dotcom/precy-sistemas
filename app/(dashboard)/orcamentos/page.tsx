@@ -177,14 +177,16 @@ export default function OrcamentosPage() {
   const [duplicatingBudget,setDuplicatingBudget]=useState<string|null>(null)
 
   useEffect(()=>{
+    // Por companyId (não user_id): um colaborador de equipe não é dono da
+    // linha em companies, então buscar por user_id sempre retornava vazio
+    // pra ele e quebrava PIX/endereço nos orçamentos e PDFs.
+    if(!companyId)return
     async function load(){
-      const {data:{user}}=await supabase.auth.getUser()
-      if(!user)return
-      const r:any=await supabase.from('companies').select('*').eq('user_id',user.id).single()
+      const r:any=await (supabase.from('companies') as any).select('*').eq('id',companyId).single()
       if(r?.data?.id)setCompanyData(r.data)
     }
     load()
-  },[])
+  },[companyId])
 
   const {data:budgets,isLoading}=useQuery<any[]>({
     queryKey:['budgets',companyId],enabled:!!companyId,

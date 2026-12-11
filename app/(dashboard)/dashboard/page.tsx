@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useDashboard }    from '@/hooks/useDashboard'
 import { useSubscription } from '@/hooks/useSubscription'
+import { useCompanyId }    from '@/hooks/useCompanyId'
 import { Header } from '@/components/layout/Header'
 import { SkeletonDashboard } from '@/components/ui/Skeleton'
 import { clsx } from 'clsx'
@@ -103,12 +104,16 @@ function ChartTooltip({ active, payload, label }: {
    seção 2: só indicadores principais + acompanhamento, sem gráficos). ═══ */
 export default function DashboardPage() {
   const supabase = createClient()
-  const [companyId,   setCompanyId]   = useState<string | null>(null)
+  // useCompanyId resolve tanto o dono (companies.user_id) quanto um
+  // colaborador de equipe ativo (company_members) — uma query direta por
+  // user_id, como havia aqui antes, só funciona para o dono e deixava
+  // qualquer colaborador convidado com companyId null (dashboard zerado).
+  const { companyId } = useCompanyId()
   const [companyName, setCompanyName] = useState('')
   const [userName,    setUserName]    = useState('')
 
   useEffect(() => {
-    async function load() {
+    async function loadUser() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
@@ -117,16 +122,19 @@ export default function DashboardPage() {
         .from('profiles').select('name').eq('id', user.id).single() as any
       const rawName: string = (profile as any)?.name ?? user.email?.split('@')[0] ?? 'Usuária'
       setUserName(rawName.split(' ')[0])
-
-      const { data: company } = await supabase
-        .from('companies').select('id, name').eq('user_id', user.id).single() as any
-      if (company) {
-        setCompanyId((company as any).id)
-        setCompanyName((company as any).name ?? '')
-      }
     }
-    load()
+    loadUser()
   }, [])
+
+  useEffect(() => {
+    if (!companyId) return
+    async function loadCompanyName() {
+      const { data: company } = await (supabase.from('companies') as any)
+        .select('name').eq('id', companyId).single()
+      setCompanyName((company as any)?.name ?? '')
+    }
+    loadCompanyName()
+  }, [companyId])
 
   const { data, isLoading, isError } = useDashboard(companyId)
   const sub = useSubscription()

@@ -24,6 +24,7 @@ import { AppearanceSettingsCard } from '@/components/settings/AppearanceSettings
 import { formatCep, formatCpfCnpj, onlyDigits } from '@/lib/utils/mask'
 import { useCepLookup } from '@/hooks/useCepLookup'
 import { PIX_TYPE_OPTIONS, type PixType } from '@/lib/company/pix'
+import { useCompanyId } from '@/hooks/useCompanyId'
 
 /* ─────────────────────────── Types & Schemas ─── */
 type Tab = 'empresa' | 'financeiro' | 'acabamentos' | 'aparencia' | 'conta'
@@ -124,7 +125,10 @@ export default function ConfiguracoesPage() {
 
   const [tab,            setTab]           = useState<Tab>('empresa')
   const [userId,         setUserId]        = useState<string | null>(null)
-  const [companyId,      setCompanyId]     = useState<string | null>(null)
+  // useCompanyId resolve tanto o dono (companies.user_id) quanto um
+  // colaborador de equipe ativo (company_members) — uma busca direta por
+  // user_id, como havia aqui antes, só funciona para o dono.
+  const { companyId } = useCompanyId()
   const [saved,          setSaved]         = useState(false)
   const [logoPreview,    setLogoPreview]   = useState<string | null>(null)
   const [uploadingLogo,  setUploadingLogo] = useState(false)
@@ -153,15 +157,12 @@ export default function ConfiguracoesPage() {
   /* flag para saber se já populamos do Supabase (evita reset por re-render) */
   const routineLoadedRef = useRef(false)
 
-  /* ── load userId + companyId ── */
+  /* ── load userId ── */
   useEffect(() => {
     async function load() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
       setUserId(user.id)
-      const { data: co } = await (supabase.from('companies') as any)
-        .select('id').eq('user_id', user.id).maybeSingle()
-      if (co?.id) setCompanyId(co.id)
     }
     load()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps

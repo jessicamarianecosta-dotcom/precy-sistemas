@@ -20,6 +20,7 @@ import { useToast } from '@/components/ui/Toaster'
 import { formatCurrency as fmt } from '@/lib/utils/format'
 import { formatDimDisplay, formatAreaM2, getDimBlock } from '@/lib/utils/dimensions'
 import { useSubscription } from '@/hooks/useSubscription'
+import { useCompanyId } from '@/hooks/useCompanyId'
 import { EssencialPricingCalculator } from '@/components/precificacao/EssencialPricingCalculator'
 
 /* ─────────────────────────── Types ─── */
@@ -290,7 +291,7 @@ function PrecificacaoPage() {
   const queryClient = useQueryClient()
   const { toast }   = useToast()
 
-  const [companyId, setCompanyId] = useState<string | null>(null)
+  const { companyId } = useCompanyId()
   const { data: sub } = useSubscription()
   const searchParams = useSearchParams()
   const editingProductId = searchParams.get('productId') ?? null
@@ -345,17 +346,6 @@ function PrecificacaoPage() {
   const [pickerSearch, setPickerSearch] = useState('')
   const [registerStockModal, setRegisterStockModal] = useState<RegisterStockDraft | null>(null)
   const [savedOk,     setSavedOk]     = useState(false)
-
-  /* ── load company ── */
-  useEffect(() => {
-    async function load() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      const res: any = await supabase.from('companies').select('id').eq('user_id', user.id).single()
-      if (res?.data?.id) setCompanyId(res.data.id)
-    }
-    load()
-  }, [])
 
   /* ── Queries ── */
   const { data: company } = useQuery({
