@@ -56,7 +56,25 @@ export function useCompanyId() {
           return
         }
 
-        /* ── 3. Sem empresa → criar via /api/setup-company (server-side) ──
+        /* ── 2b. Sem empresa própria → colaborador (Equipe, exclusivo Pro)? ──
+           Precisa ser checado ANTES de qualquer tentativa de criar empresa:
+           um convidado nunca deve ganhar uma empresa nova só por não ter
+           uma própria. A RLS de company_members já nega acesso se a empresa
+           não tiver Precy Pro (ver public.get_user_company_id()), então um
+           resultado vazio aqui também cobre esse caso sem checagem extra. */
+        const { data: member, error: memberErr } = await (supabase.from('company_members') as any)
+          .select('company_id')
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .limit(1)
+
+        if (!memberErr && member?.[0]?.company_id) {
+          if (!cancelled) setCompanyId(member[0].company_id)
+          setLoading(false)
+          return
+        }
+
+        /* ── 3. Sem empresa e sem vínculo de equipe → criar via /api/setup-company (server-side) ──
            Essa rota é a única que decide o trial de 7 dias com checagem
            antiabuso (device_id/IP — ver lib/trial/antiAbuse.ts). Um insert
            direto pelo client, como este hook fazia antes, contornava
@@ -74,6 +92,13 @@ export function useCompanyId() {
             const body = await res.json()
             if (!cancelled && body.companyId) {
               setCompanyId(body.companyId)
+              return
+            }
+            // Convite pendente para este e-mail: NUNCA cair no fallback de
+            // criação direta abaixo — o vínculo só se completa pelo link do
+            // convite (accept_team_invite). Fica sem empresa até lá.
+            if (body.pendingInvite) {
+              if (!cancelled) setCompanyId(null)
               return
             }
           }

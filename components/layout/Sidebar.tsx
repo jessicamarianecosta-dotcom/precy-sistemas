@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Package, Boxes, ShoppingCart,
   Users, FileText, DollarSign, Settings, Calculator,
   ChevronLeft, ChevronRight, Lock, LogOut, Moon, Sun, CalendarDays, BarChart2, Crown, TrendingUp, Truck, Store,
-  MessageSquare, FileStack, Layers, ListChecks, Ruler, Receipt,
+  MessageSquare, FileStack, Layers, ListChecks, Ruler, Receipt, UserCog,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { createClient } from '@/lib/supabase/client'
@@ -16,6 +16,7 @@ import { clsx } from 'clsx'
 import { useSidebar } from '@/providers/SidebarProvider'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSubscription } from '@/hooks/useSubscription'
+import { useTeamPermissions } from '@/hooks/useTeamPermissions'
 import { canAccessCatalog } from '@/lib/catalog/betaAccess'
 import { canAccessNotasFiscais } from '@/lib/notasFiscais/betaAccess'
 import { getProductDisplayName } from '@/lib/branding/productName'
@@ -56,10 +57,28 @@ const menuItems = [
     title: 'Sistema',
     items: [
       { href: '/configuracoes', icon: Settings,       label: 'Configurações' },
+      { href: '/equipe',        icon: UserCog,        label: 'Equipe',        pro: true },
       { href: '/feedback',      icon: MessageSquare,  label: 'Feedback',      hideOnTrial: true },
     ],
   },
 ]
+
+/* Mapeia item do menu -> módulo de permissão do Equipe (lib/team/constants).
+   Item sem entrada aqui nunca é escondido de colaborador (fora do escopo de
+   permissões por módulo definido no projeto Equipe). */
+const MENU_MODULE: Record<string, string> = {
+  '/dashboard':  'dashboard',
+  '/produtos':   'produtos',
+  '/estoque':    'estoque',
+  '/materiais':  'estoque',
+  '/clientes':   'clientes',
+  '/orcamentos': 'orcamentos',
+  '/pedidos':    'pedidos',
+  '/financeiro': 'financeiro',
+  '/financeiro-avancado': 'financeiro',
+  '/configuracoes': 'configuracoes',
+  '/equipe':     'equipe',
+}
 
 const BASE_COMING_SOON = ['Conteúdo', 'IA de Precificação', 'WhatsApp']
 
@@ -78,6 +97,10 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
   const isPro = sub?.data?.isPro ?? false
   const isEssencial = sub?.data?.isEssencial ?? false
   const isTrial = sub?.data?.isTrial ?? false
+  // Colaborador de equipe (ver módulo Equipe): esconde do menu os módulos
+  // sem permissão de "visualizar". Nunca afeta o proprietário — isOwner
+  // default true cobre inclusive o instante antes da query carregar.
+  const { isOwner: isTeamOwner, can: teamCan } = useTeamPermissions()
 
   const { data: userEmail } = useQuery({
     queryKey: ['auth-user-email'],
@@ -106,6 +129,9 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
   const productName = getProductDisplayName(sub?.data?.plan)
 
   async function handleLogout() {
+    // Best-effort, antes de limpar a sessão — "eventos de autenticação" do
+    // histórico de atividades (módulo Equipe).
+    await (supabase.rpc as any)('log_activity', { p_module: 'equipe', p_action: 'logout' }).catch(() => {})
     queryClient.clear()   // Limpar dados sensíveis do cache antes do logout
     await supabase.auth.signOut()
     onClose?.()
@@ -190,6 +216,11 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
               {group.items
                 .filter(item => !((item as any).hideOnTrial && isTrial))
                 .filter(item => !((item as any).hideForEssencial && isEssencial && !isPro))
+                .filter(item => {
+                  const mod = MENU_MODULE[item.href]
+                  if (!mod) return true
+                  return isTeamOwner || teamCan(mod as any, 'view')
+                })
                 .map(item => (
                   <li key={item.href}>
                     <NavLink

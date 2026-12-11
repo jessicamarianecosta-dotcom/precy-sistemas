@@ -63,6 +63,11 @@ function LoginForm() {
         return
       }
 
+      // Best-effort — nunca bloqueia o login se a RPC falhar (ex.: empresa
+      // ainda não existe no instante do primeiro login). Alimenta o
+      // histórico de atividades do módulo Equipe ("eventos de autenticação").
+      supabase.rpc('log_activity' as never, { p_module: 'equipe', p_action: 'login' } as never).then(() => {}, () => {})
+
       router.push(getSafeRedirect(searchParams.get('redirect')))
       router.refresh()
     } catch {

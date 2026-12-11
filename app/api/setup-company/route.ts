@@ -64,6 +64,39 @@ export async function POST(request: NextRequest) {
       return withDeviceCookie(NextResponse.json({ companyId: existing.id, created: false }))
     }
 
+    // Colaborador convidado (módulo Equipe, exclusivo Precy Pro): nunca cria
+    // empresa nova para quem já é — ou está prestes a ser — membro de uma
+    // empresa existente. Cobre tanto quem já aceitou o convite (status
+    // 'active') quanto quem está se cadastrando pela primeira vez usando o
+    // e-mail convidado, antes de clicar no link de convite.
+    const { data: membership } = await (supabaseAdmin as any).from('company_members')
+      .select('company_id, status')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .limit(1)
+      .maybeSingle()
+
+    if (membership?.company_id) {
+      return withDeviceCookie(NextResponse.json({ companyId: membership.company_id, created: false }))
+    }
+
+    const normalizedEmail = (user.email ?? '').toLowerCase()
+    if (normalizedEmail) {
+      const { data: pendingInvite } = await (supabaseAdmin as any).from('company_members')
+        .select('id')
+        .eq('status', 'pending')
+        .eq('email', normalizedEmail)
+        .limit(1)
+        .maybeSingle()
+
+      if (pendingInvite?.id) {
+        // Tem convite pendente esperando: não cria empresa própria agora —
+        // o vínculo se completa quando a pessoa abrir o link do convite
+        // (accept_team_invite), nunca automaticamente aqui.
+        return withDeviceCookie(NextResponse.json({ companyId: null, created: false, pendingInvite: true }))
+      }
+    }
+
     // Buscar profile para pegar nome
     const { data: profile } = await (supabaseAdmin as any).from('profiles').select('name, email')
       .eq('id', user.id)

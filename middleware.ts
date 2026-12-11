@@ -13,6 +13,11 @@ import { TERMS_VERSION, PRIVACY_VERSION } from '@/lib/legal/versions'
 const PUBLIC = ['/', '/login', '/cadastro', '/recuperar-senha', '/nova-senha',
                 '/termos', '/privacidade', '/reembolso', '/cancelamento', '/suporte',
                 '/loja', '/api/loja', '/api/auth/signup',
+                // Convite de equipe (módulo Equipe, Precy Pro): a página em si é
+                // pública (precisa carregar antes de saber se a pessoa está
+                // logada), mas o aceite em si (/api/equipe/convites/aceitar)
+                // exige sessão — checado dentro da própria rota, não aqui.
+                '/convite',
                 // PRECY MONTAGEM — ferramenta pública, sem cadastro. Rota literal
                 // '/montagem' apenas: NÃO usar prefixo que bata em '/montagem-studio'
                 // (painel interno, autenticado e restrito por e-mail em
@@ -212,7 +217,32 @@ export async function middleware(req: NextRequest) {
     .order('created_at', { ascending: true })
     .limit(1)
 
-  const company = companyRows?.[0] ?? null
+  let company = companyRows?.[0] ?? null
+
+  /* ── Colaborador de equipe (módulo Equipe, exclusivo Precy Pro): sem
+     empresa própria, mas pode ser membro ativo de uma. O plano/trial
+     aplicado é sempre o da empresa a que pertence — nunca um trial próprio
+     novo. Se a empresa deixou de ser Pro, a policy de company_members/
+     companies (via get_user_company_id()) já não devolve nada aqui, então
+     `company` continua null e a pessoa cai no mesmo tratamento de "sem
+     empresa" de antes. ── */
+  if (!company) {
+    const { data: memberRows } = await (supabase.from('company_members') as any)
+      .select('company_id')
+      .eq('user_id', session.user.id)
+      .eq('status', 'active')
+      .limit(1)
+
+    const memberCompanyId = memberRows?.[0]?.company_id
+    if (memberCompanyId) {
+      const { data: memberCompanyRows } = await supabase
+        .from('companies')
+        .select('current_plan, subscription_status, trial_end, current_period_end, grace_period_end, role')
+        .eq('id', memberCompanyId)
+        .limit(1)
+      company = memberCompanyRows?.[0] ?? null
+    }
+  }
 
   /* ── Desenvolvedor: ignora todas as restrições de assinatura ── */
   if (company?.role === 'developer') return res

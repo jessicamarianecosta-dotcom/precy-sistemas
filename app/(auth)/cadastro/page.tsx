@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -33,8 +33,27 @@ const cadastroSchema = z.object({
 
 type CadastroForm = z.infer<typeof cadastroSchema>
 
+// Só aceita caminho relativo interno (evita open redirect via ?redirect=//evil.com
+// ou ?redirect=https://evil.com) — mesma regra de app/(auth)/login/page.tsx.
+// Usado só pelo fluxo de convite de equipe (/convite/[token]): sem redirect
+// válido, cai no comportamento de sempre (/dashboard).
+function getSafeRedirect(raw: string | null): string {
+  if (!raw) return '/dashboard'
+  if (!raw.startsWith('/') || raw.startsWith('//')) return '/dashboard'
+  return raw
+}
+
 export default function CadastroPage() {
+  return (
+    <Suspense fallback={null}>
+      <CadastroForm />
+    </Suspense>
+  )
+}
+
+function CadastroForm() {
   const router    = useRouter()
+  const searchParams = useSearchParams()
   const supabase  = createClient()
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading,    setIsLoading]    = useState(false)
@@ -112,10 +131,14 @@ export default function CadastroPage() {
         // e pedir para aceitar de novo em /termos/reaceite se isso falhar.
       }
 
-      /* ── 4. Redirecionar ── */
+      /* ── 4. Redirecionar ──
+         Normalmente /dashboard. Se veio de um convite de equipe
+         (/convite/[token] → "Criar conta"), volta pra lá pra completar o
+         vínculo com accept_team_invite — sem isso a pessoa cairia direto
+         no dashboard sem nunca aceitar o convite. */
       setSuccess(true)
       router.refresh()
-      router.push('/dashboard')
+      router.push(getSafeRedirect(searchParams.get('redirect')))
     } catch {
       setError('Erro inesperado. Tente novamente.')
     } finally {
