@@ -376,7 +376,7 @@ BEGIN
   END IF;
 
   SELECT * INTO v_invite FROM public.team_invites
-    WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex')
+    WHERE token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex')
     LIMIT 1;
 
   IF v_invite IS NULL THEN
