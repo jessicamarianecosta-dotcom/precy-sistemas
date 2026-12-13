@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { CheckoutSuccessSync } from '@/components/subscription/CheckoutSuccessSync'
 import { RecurringBillsSync } from '@/components/finance/RecurringBillsSync'
+import { ServiceWorkerRegister } from '@/components/pwa/ServiceWorkerRegister'
 
 export default async function DashboardLayout({
   children,
@@ -21,6 +22,7 @@ export default async function DashboardLayout({
         <CheckoutSuccessSync />
       </Suspense>
       <RecurringBillsSync />
+      <ServiceWorkerRegister />
       <Sidebar />
       <MainContent>{children}</MainContent>
     </div>
