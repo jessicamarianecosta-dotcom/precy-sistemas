@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { Store, Search, Heart, ShoppingBag, Menu, X } from 'lucide-react'
+import { Store, Search, Heart, ShoppingBag, Menu, X, User } from 'lucide-react'
 import { StoreThemeToggle } from './StoreThemeRoot'
 
 interface Props {
@@ -80,6 +80,14 @@ export function StoreHeader({ slug, storeName, logoUrl, cartCount, favoriteCount
           >
             <Search size={17} />
           </button>
+          <Link
+            href={`/loja/${slug}/conta`}
+            title="Minha conta"
+            className="w-9 h-9 rounded-full flex items-center justify-center hover:opacity-70 transition-opacity"
+            style={{ color: 'var(--store-text)' }}
+          >
+            <User size={17} />
+          </Link>
           <Link
             href={`/loja/${slug}/favoritos`}
             title="Favoritos"

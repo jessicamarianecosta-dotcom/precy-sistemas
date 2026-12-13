@@ -23,14 +23,47 @@ function sameLine(item: CartItem, productId: string, variantId?: string | null) 
   return item.productId === productId && (item.variantId ?? null) === (variantId ?? null)
 }
 
-export function useCart(slug: string) {
-  const [items, setItems] = useState<CartItem[]>([])
+/**
+ * Lê e valida o carrinho salvo — descarta linhas corrompidas/inválidas
+ * (sem productId, quantidade <= 0 etc.) em vez de deixar passar um
+ * carrinho "fantasma" que mostra contador > 0 mas nenhum produto real.
+ */
+function readCart(slug: string): CartItem[] {
+  try {
+    const raw = localStorage.getItem(storageKey(slug))
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((i): i is CartItem =>
+      i && typeof i.productId === 'string' && i.productId.length > 0
+      && typeof i.quantity === 'number' && i.quantity > 0
+      && typeof i.price === 'number' && typeof i.name === 'string'
+    )
+  } catch {
+    return []
+  }
+}
 
+export function useCart(slug: string) {
+  // Estado inicial já lê o localStorage de forma síncrona (lazy initializer)
+  // — antes a leitura só acontecia num useEffect, então por um instante
+  // (durante a primeira renderização) `items` ficava [] mesmo com produtos
+  // salvos. Isso causava o carrinho aparecer vazio no primeiro render de
+  // qualquer página nova (ex.: foi direto pro Checkout depois de adicionar
+  // um item) até o efeito rodar — fonte da divergência entre o contador e
+  // o carrinho "vazio" reportada pelos lojistas.
+  const [items, setItems] = useState<CartItem[]>(() => (typeof window === 'undefined' ? [] : readCart(slug)))
+
+  // Se o slug mudar (navegação entre lojas) ou outra aba/janela alterar o
+  // carrinho (evento nativo `storage`), ressincroniza a partir do
+  // localStorage — única fonte confiável de estado do carrinho.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey(slug))
-      if (raw) setItems(JSON.parse(raw))
-    } catch { /* ignore */ }
+    setItems(readCart(slug))
+    function onStorage(e: StorageEvent) {
+      if (e.key === storageKey(slug)) setItems(readCart(slug))
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [slug])
 
   const persist = useCallback((next: CartItem[]) => {
