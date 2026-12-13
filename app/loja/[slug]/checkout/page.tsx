@@ -270,6 +270,7 @@ export default function CheckoutLojaPage() {
                 customer={customer}
                 onChange={checkout.patchCustomer}
                 onNext={checkout.goNext}
+                requiresAddress={cartRequiresShipping}
               />
             )}
 

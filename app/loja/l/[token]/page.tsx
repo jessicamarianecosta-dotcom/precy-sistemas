@@ -194,7 +194,7 @@ export default function CheckoutLinkPage() {
           </div>
 
           {step === 'cadastro' && (
-            <StepCadastro slug={data.slug} customer={customer} onChange={patchCustomer} onNext={goToPagamento} />
+            <StepCadastro slug={data.slug} customer={customer} onChange={patchCustomer} onNext={goToPagamento} requiresAddress={data.requiresShipping} />
           )}
 
           {step === 'entrega' && (
