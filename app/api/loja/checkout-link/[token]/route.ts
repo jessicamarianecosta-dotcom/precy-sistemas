@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
 
   const { data: settings } = await db
     .from('catalog_settings')
-    .select('slug, store_name, whatsapp_number')
+    .select('slug, whatsapp, companies(name)')
     .eq('company_id', link.company_id)
     .maybeSingle()
   if (!settings?.slug) return NextResponse.json({ error: 'Loja não encontrada' }, { status: 404 })
@@ -102,8 +102,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
 
   return NextResponse.json({
     slug: settings.slug,
-    storeName: settings.store_name,
-    whatsapp: settings.whatsapp_number ?? null,
+    storeName: settings.companies?.name ?? null,
+    whatsapp: settings.whatsapp ?? null,
     items: resolvedItems,
     total,
     requiresShipping: anyPhysical,
