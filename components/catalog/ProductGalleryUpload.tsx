@@ -346,39 +346,7 @@ export function ProductGalleryUpload({ productId, companyId }: Props) {
             dragOverGrid && 'ring-2 ring-primary ring-offset-2 ring-offset-white dark:ring-offset-surface-dark'
           )}
         >
-          {Array.from({ length: MAX_PHOTOS }).map((_, idx) => {
-            const img = photos[idx]
-            if (!img) {
-              const isNextEmpty = idx === photos.length
-              return (
-                <button
-                  key={`empty-${idx}`}
-                  type="button"
-                  disabled={!isNextEmpty || photoBusy}
-                  onClick={() => { replaceTargetId.current = null; photoInputRef.current?.click() }}
-                  className={clsx(
-                    'aspect-square rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 text-text-muted transition-colors',
-                    isNextEmpty
-                      ? 'border-border dark:border-border-dark hover:border-primary hover:text-primary cursor-pointer'
-                      : 'border-transparent opacity-0 pointer-events-none'
-                  )}
-                >
-                  {isNextEmpty && (
-                    batch ? (
-                      <>
-                        <Loader2 size={18} className="animate-spin" />
-                        <span className="text-[10px] font-medium">{batch.index}/{batch.total}</span>
-                      </>
-                    ) : photoBusy ? <Loader2 size={18} className="animate-spin" /> : (
-                      <>
-                        <Plus size={18} />
-                        <span className="text-[10px] font-medium text-center px-1">Adicionar ou arrastar</span>
-                      </>
-                    )
-                  )}
-                </button>
-              )
-            }
+          {photos.map((img, idx) => {
             return (
               <div
                 key={img.id}
@@ -413,6 +381,26 @@ export function ProductGalleryUpload({ productId, companyId }: Props) {
               </div>
             )
           })}
+          {photos.length < MAX_PHOTOS && (
+            <button
+              type="button"
+              disabled={photoBusy}
+              onClick={() => { replaceTargetId.current = null; photoInputRef.current?.click() }}
+              className="aspect-square rounded-xl border-2 border-dashed border-border dark:border-border-dark flex flex-col items-center justify-center gap-1 text-text-muted hover:border-primary hover:text-primary cursor-pointer transition-colors"
+            >
+              {batch ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  <span className="text-[10px] font-medium">{batch.index}/{batch.total}</span>
+                </>
+              ) : photoBusy ? <Loader2 size={18} className="animate-spin" /> : (
+                <>
+                  <Plus size={18} />
+                  <span className="text-[10px] font-medium text-center px-1">Adicionar ou arrastar</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         <input

@@ -4,6 +4,8 @@ import { useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Trash2, UploadCloud, FileText } from 'lucide-react'
 import { useToast } from '@/components/ui/Toaster'
+import { supabase } from '@/lib/supabase/client'
+import { DIGITAL_FILES_BUCKET, DIGITAL_FILES_MAX_SIZE } from '@/lib/catalog/digitalFiles'
 
 interface DigitalFile {
   id: string
@@ -25,6 +27,11 @@ function formatBytes(bytes: number) {
  * Gerenciador de arquivos digitais de um produto (Loja Digital) — upload,
  * listagem e exclusão. Os arquivos ficam em bucket privado; esta tela nunca
  * lê nem exibe a URL do Storage, só metadados (nome/tamanho).
+ *
+ * O binário vai direto do navegador pro Storage via signed upload URL — não
+ * passa pela rota serverless da Vercel, que tem limite rígido de corpo de
+ * requisição bem menor que um arquivo digital real (ver
+ * app/api/produtos/arquivos-digitais/upload-url/route.ts).
  */
 export function DigitalFilesManager({ productId }: { productId: string }) {
   const { toast } = useToast()
@@ -57,14 +64,39 @@ export function DigitalFilesManager({ productId }: { productId: string }) {
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+
+    if (file.size > DIGITAL_FILES_MAX_SIZE) {
+      toast('error', `Arquivo muito grande. Máximo ${Math.round(DIGITAL_FILES_MAX_SIZE / (1024 * 1024))}MB.`)
+      if (inputRef.current) inputRef.current.value = ''
+      return
+    }
+
     setUploading(true)
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('productId', productId)
-      const res = await fetch('/api/produtos/arquivos-digitais', { method: 'POST', body: formData })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error ?? 'Erro ao enviar arquivo')
+      // 1) Reserva um path e pega uma signed upload URL (resposta leve, JSON).
+      const startRes = await fetch('/api/produtos/arquivos-digitais/upload-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId, fileName: file.name, fileSize: file.size }),
+      })
+      const startJson = await startRes.json()
+      if (!startRes.ok) throw new Error(startJson.error ?? 'Erro ao preparar envio')
+
+      // 2) Envia o binário direto pro Storage (não passa pela Vercel).
+      const { error: uploadError } = await supabase.storage
+        .from(DIGITAL_FILES_BUCKET)
+        .uploadToSignedUrl(startJson.storagePath, startJson.token, file, { contentType: startJson.mimeType })
+      if (uploadError) throw new Error(uploadError.message)
+
+      // 3) Confirma o registro (metadados) depois que o upload terminou.
+      const confirmRes = await fetch('/api/produtos/arquivos-digitais', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId, storagePath: startJson.storagePath, fileName: file.name, mimeType: startJson.mimeType }),
+      })
+      const confirmJson = await confirmRes.json()
+      if (!confirmRes.ok) throw new Error(confirmJson.error ?? 'Erro ao registrar arquivo')
+
       qc.invalidateQueries({ queryKey: ['product-digital-files', productId] })
       toast('success', 'Arquivo enviado!')
     } catch (err: unknown) {
@@ -89,7 +121,7 @@ export function DigitalFilesManager({ productId }: { productId: string }) {
         {uploading ? 'Enviando…' : 'Enviar arquivo'}
       </button>
       <p className="text-[11px] text-text-muted dark:text-stone-500">
-        PDF, PNG, JPG, SVG, ZIP ou arquivo editável (PSD, AI, INDD, DOC, PPT, XLS). Até 50MB.
+        PDF, PNG, JPG, SVG, ZIP ou arquivo editável (PSD, AI, INDD, DOC, PPT, XLS). Até {Math.round(DIGITAL_FILES_MAX_SIZE / (1024 * 1024))}MB.
       </p>
 
       {isLoading ? (
