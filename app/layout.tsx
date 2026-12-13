@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   // favicon e apple-touch-icon são gerados pela convenção nativa do Next
   // (app/icon.tsx e app/apple-icon.tsx) — não declarar `icons` aqui para
   // não conflitar com as tags que o próprio Next já injeta.
-  manifest: '/manifest.json',
+  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',

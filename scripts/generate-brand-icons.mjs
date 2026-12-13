@@ -92,7 +92,7 @@ async function main() {
   const iconsDir = path.join(ROOT, 'public', 'icons')
   await mkdir(iconsDir, { recursive: true })
 
-  // Tamanhos já referenciados em public/manifest.json
+  // Tamanhos já referenciados em app/manifest.ts
   const manifestSizes = [72, 96, 128, 192, 512]
   for (const size of manifestSizes) {
     const buf = await renderPng(size)
