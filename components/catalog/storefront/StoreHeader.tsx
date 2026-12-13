@@ -100,7 +100,7 @@ export function StoreHeader({ slug, storeName, logoUrl, cartCount, favoriteCount
             )}
           </Link>
           <Link
-            href={`/loja/${slug}/checkout`}
+            href={`/loja/${slug}/carrinho`}
             title="Sacola"
             className="relative w-9 h-9 rounded-full flex items-center justify-center hover:opacity-70 transition-opacity"
             style={{ color: 'var(--store-text)' }}
