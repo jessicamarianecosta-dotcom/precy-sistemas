@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { randomUUID } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { requireCatalogAccess } from '@/lib/catalog/server-auth'
+import { DIGITAL_FILES_ALLOWED_EXT, DIGITAL_FILES_BUCKET } from '@/lib/catalog/digitalFiles'
 
 /**
  * Arquivos digitais de produto (Loja Digital) — bucket PRIVADO
@@ -9,49 +9,12 @@ import { requireCatalogAccess } from '@/lib/catalog/server-auth'
  * via signed URL de curta duração, emitida pelo servidor depois de validar
  * uma compra real (ver app/api/loja/meus-arquivos/[token]).
  *
- * Validação é mais leve do que app/api/catalogo/upload (fotos públicas):
- * aqui o arquivo nunca é exibido inline no navegador, sempre baixado como
- * attachment — então o risco de XSS por conteúdo disfarçado não existe da
- * mesma forma. Ainda assim, confere extensão e tamanho no servidor (nunca
- * só no client).
+ * O envio do binário em si acontece direto do navegador pro Storage, via
+ * signed upload URL (ver ./upload-url/route.ts) — rotas serverless da
+ * Vercel têm limite rígido de corpo de requisição (~4.5MB, não configurável)
+ * bem menor que arquivos digitais reais, então o POST aqui só confirma
+ * METADADOS depois que o upload direto já terminou.
  */
-const ALLOWED_EXT: Record<string, string> = {
-  pdf: 'application/pdf',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  svg: 'image/svg+xml',
-  zip: 'application/zip',
-  psd: 'image/vnd.adobe.photoshop',
-  ai: 'application/postscript',
-  eps: 'application/postscript',
-  indd: 'application/x-indesign',
-  doc: 'application/msword',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  ppt: 'application/vnd.ms-powerpoint',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  xls: 'application/vnd.ms-excel',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-}
-// 50MB: limite global de tamanho de arquivo do plano Free do Supabase (não dá
-// pra passar disso sem upgrade de plano — supabase.com/docs/guides/platform/
-// storage, tabela "Max File Size Limit"). Criar o bucket pedindo mais do que
-// isso falha silenciosamente (ensureBucket nunca cria o bucket, nenhum
-// upload nunca funciona) sem avisar com clareza o motivo real do erro.
-const MAX_SIZE = 50 * 1024 * 1024 // 50MB
-const BUCKET = 'product-digital-files'
-
-async function ensureBucket() {
-  const { data: buckets } = await supabaseAdmin.storage.listBuckets()
-  if (buckets?.some(b => b.id === BUCKET)) return
-  const { error } = await supabaseAdmin.storage.createBucket(BUCKET, {
-    public: false,
-    fileSizeLimit: MAX_SIZE,
-  })
-  // Corrida entre duas requisições simultâneas criando o bucket ao mesmo
-  // tempo — ignora o erro "already exists", propaga qualquer outro.
-  if (error && !/already exists/i.test(error.message)) throw error
-}
 
 /**
  * GET /api/produtos/arquivos-digitais?productId=...
@@ -77,23 +40,31 @@ export async function GET(request: Request) {
 
 /**
  * POST /api/produtos/arquivos-digitais
- * multipart/form-data: file, productId
+ * body JSON: { productId, storagePath, fileName, mimeType }
+ * Confirma o registro de um arquivo já enviado ao Storage via signed upload
+ * URL (POST /api/produtos/arquivos-digitais/upload-url).
  */
 export async function POST(request: Request) {
   const auth = await requireCatalogAccess()
   if (!auth.ok) return auth.response
 
-  const formData = await request.formData()
-  const file = formData.get('file') as File | null
-  const productId = String(formData.get('productId') ?? '')
+  const body = await request.json().catch(() => null)
+  const productId = String(body?.productId ?? '')
+  const storagePath = String(body?.storagePath ?? '')
+  const fileName = String(body?.fileName ?? '').trim() || 'arquivo'
+  const ext = (fileName.split('.').pop() || '').toLowerCase()
+  const mimeType = DIGITAL_FILES_ALLOWED_EXT[ext] ?? null
 
-  if (!file) return NextResponse.json({ error: 'Arquivo não enviado' }, { status: 400 })
   if (!productId) return NextResponse.json({ error: 'productId é obrigatório' }, { status: 400 })
-  if (file.size > MAX_SIZE) {
-    return NextResponse.json({ error: `Arquivo muito grande. Máximo ${Math.round(MAX_SIZE / (1024 * 1024))}MB.` }, { status: 400 })
+  if (!storagePath) return NextResponse.json({ error: 'storagePath é obrigatório' }, { status: 400 })
+
+  // O path tem que ter sido reservado para esta empresa + este produto —
+  // nunca confia em path arbitrário vindo do client.
+  const expectedPrefix = `${auth.companyId}/${productId}/`
+  if (!storagePath.startsWith(expectedPrefix)) {
+    return NextResponse.json({ error: 'Caminho de arquivo inválido' }, { status: 400 })
   }
 
-  // Confere que o produto pertence à empresa autenticada antes de gravar sob o path dela.
   const { data: product, error: productError } = await (supabaseAdmin.from('products') as any)
     .select('id')
     .eq('id', productId)
@@ -103,30 +74,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Produto não encontrado' }, { status: 404 })
   }
 
-  const originalName = (file.name || 'arquivo').trim()
-  const ext = (originalName.split('.').pop() || '').toLowerCase()
-  if (!ALLOWED_EXT[ext]) {
-    return NextResponse.json({
-      error: 'Formato não permitido. Aceitos: PDF, PNG, JPG, SVG, ZIP, PSD, AI, EPS, INDD, DOC(X), PPT(X), XLS(X).',
-    }, { status: 400 })
-  }
+  // Confere que o upload direto realmente terminou e pega o tamanho real do
+  // objeto no Storage — nunca confia no tamanho que o client reporta.
+  const folder = storagePath.slice(0, storagePath.lastIndexOf('/'))
+  const objectName = storagePath.slice(storagePath.lastIndexOf('/') + 1)
+  const { data: listData, error: listError } = await supabaseAdmin.storage
+    .from(DIGITAL_FILES_BUCKET)
+    .list(folder, { search: objectName })
 
-  try {
-    await ensureBucket()
-  } catch (err: any) {
-    return NextResponse.json({ error: `Erro ao preparar armazenamento: ${err?.message}` }, { status: 500 })
-  }
-
-  const arrayBuffer = await file.arrayBuffer()
-  const buffer = Buffer.from(arrayBuffer)
-  const storagePath = `${auth.companyId}/${productId}/${randomUUID()}.${ext}`
-
-  const { error: uploadError } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(storagePath, buffer, { contentType: ALLOWED_EXT[ext], upsert: false })
-
-  if (uploadError) {
-    return NextResponse.json({ error: `Erro ao enviar arquivo: ${uploadError.message}` }, { status: 500 })
+  const objectInfo = listData?.find(f => f.name === objectName)
+  if (listError || !objectInfo) {
+    return NextResponse.json({ error: 'Upload ainda não concluído no armazenamento. Tente novamente.' }, { status: 409 })
   }
 
   const { data: countRows } = await (supabaseAdmin.from('product_digital_files') as any)
@@ -138,10 +96,10 @@ export async function POST(request: Request) {
     .insert([{
       company_id: auth.companyId,
       product_id: productId,
-      file_name: originalName,
+      file_name: fileName,
       storage_path: storagePath,
-      mime_type: ALLOWED_EXT[ext],
-      file_size: buffer.length,
+      mime_type: mimeType,
+      file_size: (objectInfo.metadata as any)?.size ?? 0,
       sort_order: sortOrder,
     }])
     .select('id, file_name, mime_type, file_size, sort_order, created_at')
@@ -149,7 +107,7 @@ export async function POST(request: Request) {
 
   if (insertError) {
     // Rollback do Storage se o registro não puder ser gravado.
-    await supabaseAdmin.storage.from(BUCKET).remove([storagePath])
+    await supabaseAdmin.storage.from(DIGITAL_FILES_BUCKET).remove([storagePath])
     return NextResponse.json({ error: `Erro ao registrar arquivo: ${insertError.message}` }, { status: 500 })
   }
 
@@ -195,7 +153,7 @@ export async function DELETE(request: Request) {
   const { error: deleteError } = await (supabaseAdmin.from('product_digital_files') as any).delete().eq('id', id)
   if (deleteError) return NextResponse.json({ error: deleteError.message }, { status: 500 })
 
-  await supabaseAdmin.storage.from(BUCKET).remove([fileRow.storage_path])
+  await supabaseAdmin.storage.from(DIGITAL_FILES_BUCKET).remove([fileRow.storage_path])
 
   return NextResponse.json({ ok: true })
 }
