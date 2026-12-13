@@ -89,7 +89,7 @@ export function DigitalFilesManager({ productId }: { productId: string }) {
         {uploading ? 'Enviando…' : 'Enviar arquivo'}
       </button>
       <p className="text-[11px] text-text-muted dark:text-stone-500">
-        PDF, PNG, JPG, SVG, ZIP ou arquivo editável (PSD, AI, INDD, DOC, PPT, XLS). Até 200MB.
+        PDF, PNG, JPG, SVG, ZIP ou arquivo editável (PSD, AI, INDD, DOC, PPT, XLS). Até 50MB.
       </p>
 
       {isLoading ? (
