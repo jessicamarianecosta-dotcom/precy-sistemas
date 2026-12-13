@@ -189,6 +189,14 @@ export function PagamentosTab() {
               onChange={v => updateMutation.mutate({ card_enabled: v })}
             />
           </div>
+          {connection!.pix_enabled && (
+            <p className="text-xs text-text-muted -mt-2">
+              Para o Pix funcionar aqui, sua conta do Mercado Pago precisa ter uma chave Pix cadastrada
+              (no site/app do Mercado Pago: Seu negócio → Configurações → Pix). Sem isso, o cliente vê um
+              erro do Mercado Pago na tela de pagamento ao tentar pagar com Pix — desative o Pix aqui até
+              cadastrar a chave lá, ou deixe só o cartão habilitado.
+            </p>
+          )}
 
           <div>
             <label className="text-xs text-text-muted mb-1 block">Parcelamento padrão no cartão</label>
