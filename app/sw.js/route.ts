@@ -1,8 +1,23 @@
-const CACHE_NAME = 'precy-shell-v2'
+// Service worker servido como rota dinâmica (em vez de public/sw.js estático)
+// justamente para que o conteúdo mude a cada deploy. O navegador só detecta
+// "tem versão nova" quando os bytes do próprio sw.js mudam — antes disso,
+// CACHE_NAME era um texto fixo (precy-shell-v2) que só mudava se alguém
+// lembrasse de bumpar manualmente a cada deploy.
+export const dynamic = "force-dynamic";
+
+const BUILD_ID =
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  String(Date.now());
+
+const SW_SOURCE = `// build: ${BUILD_ID}
+const CACHE_NAME = 'precy-shell-${BUILD_ID}'
 const OFFLINE_URL = '/'
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting()
+  // Não chama skipWaiting() aqui de propósito: o novo worker fica em
+  // "waiting" até o cliente confirmar (clique no aviso "Atualizar"),
+  // em vez de assumir sozinho e derrubar a aba sem avisar.
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll([OFFLINE_URL]))
   )
@@ -50,7 +65,7 @@ self.addEventListener('push', (event) => {
     // em poucos segundos) e vibra no celular — pedido dela de "algo pra
     // chamar minha atenção na hora". O som é o som padrão do sistema: a
     // Web Notification API não permite trocar o som, mas toca sozinho
-    // sempre que `silent` não é `true` (o caso aqui).
+    // sempre que \`silent\` não é \`true\` (o caso aqui).
     requireInteraction: true,
     vibrate: [200, 100, 200],
     actions: [{ action: 'fechar', title: 'Fechar' }],
@@ -76,3 +91,14 @@ self.addEventListener('notificationclick', (event) => {
     })
   )
 })
+`;
+
+export async function GET() {
+  return new Response(SW_SOURCE, {
+    headers: {
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Cache-Control": "no-cache",
+      "Service-Worker-Allowed": "/",
+    },
+  });
+}

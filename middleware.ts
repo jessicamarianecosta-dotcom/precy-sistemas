@@ -342,5 +342,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.json|manifest.webmanifest|icons|public|icon|apple-icon|opengraph-image|twitter-image).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.json|manifest.webmanifest|sw.js|icons|public|icon|apple-icon|opengraph-image|twitter-image).*)'],
 }
