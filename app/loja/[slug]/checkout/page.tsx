@@ -250,7 +250,16 @@ export default function CheckoutLojaPage() {
         <h1 className="text-lg font-bold mb-4" style={{ color: 'var(--store-text)' }}>Finalizar pedido</h1>
 
         {items.length === 0 ? (
-          <p className="text-sm text-text-muted">Seu carrinho está vazio.</p>
+          <div className="flex flex-col items-center text-center gap-3 py-10">
+            <p className="text-sm text-text-muted">Seu carrinho está vazio.</p>
+            <Link
+              href={`/loja/${slug}`}
+              className="px-4 py-2.5 rounded-xl text-sm font-semibold"
+              style={{ backgroundColor: 'var(--store-primary)', color: 'var(--store-button-text)' }}
+            >
+              Continuar comprando
+            </Link>
+          </div>
         ) : (
           <>
             <StepIndicator currentStep={checkout.step} completedSteps={completedSteps} onStepClick={checkout.setStep} />
