@@ -1,6 +1,8 @@
 import { ImageResponse } from 'next/og'
 import { isChristmasTheme } from '@/lib/seasonal-icon-theme'
 
+// Força reavaliação a cada request (ver app/manifest.ts).
+export const dynamic = 'force-dynamic'
 export const size = { width: 180, height: 180 }
 export const contentType = 'image/png'
 
