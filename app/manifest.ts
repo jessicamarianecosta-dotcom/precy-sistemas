@@ -1,6 +1,11 @@
 import type { MetadataRoute } from "next";
 import { isChristmasTheme } from "@/lib/seasonal-icon-theme";
 
+// Força reavaliação a cada request: o tema depende da data atual, e o
+// Next cacheia rotas de metadata no build por padrão se não detectar
+// uma "Dynamic API" — Date() sozinho não conta como uma.
+export const dynamic = "force-dynamic";
+
 export default function manifest(): MetadataRoute.Manifest {
   const suf = isChristmasTheme() ? "-christmas" : "";
   const sizes = [72, 96, 128, 192, 512];
