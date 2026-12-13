@@ -62,9 +62,39 @@ export function StepPagamento({
   const [paymentResult, setPaymentResult] = useState<PaymentResultState | null>(null)
   const [processingPayment, setProcessingPayment] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [pixSecondsLeft, setPixSecondsLeft] = useState<number | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pixCountdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const total = pendingOrder?.total ?? (subtotal + shippingPrice)
+  const PIX_EXPIRATION_SECONDS = 10 * 60
+
+  // Pix expira em 10 minutos — sem isso o cliente ficava com um QR Code
+  // "aguardando pagamento" indefinidamente, sem saber que ele já não vale
+  // mais nada. Ao expirar, só o PAGAMENTO é descartado (volta pro Brick
+  // pra gerar outro) — o pedido (pendingOrder/checkoutRef) continua o
+  // mesmo, nunca cria um segundo pedido pro mesmo carrinho.
+  useEffect(() => {
+    if (!paymentResult?.pix) {
+      setPixSecondsLeft(null)
+      if (pixCountdownRef.current) clearInterval(pixCountdownRef.current)
+      return
+    }
+    setPixSecondsLeft(PIX_EXPIRATION_SECONDS)
+    pixCountdownRef.current = setInterval(() => {
+      setPixSecondsLeft(prev => {
+        if (prev === null || prev <= 1) {
+          if (pixCountdownRef.current) clearInterval(pixCountdownRef.current)
+          setPaymentResult(null)
+          toast('error', 'O tempo para pagar esse Pix acabou. Gere um novo código para continuar.')
+          return null
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => { if (pixCountdownRef.current) clearInterval(pixCountdownRef.current) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentResult?.pix])
 
   useEffect(() => {
     if (onlinePayment?.publicKey && mpInitializedWithKey !== onlinePayment.publicKey) {
@@ -228,6 +258,11 @@ export function StepPagamento({
           <p className="text-sm font-semibold flex items-center justify-center gap-1.5" style={{ color: 'var(--store-text)' }}>
             <Clock size={15} /> Aguardando pagamento do Pix
           </p>
+          {pixSecondsLeft != null && (
+            <p className="text-xs" style={{ color: 'var(--store-text-secondary)' }}>
+              Expira em {String(Math.floor(pixSecondsLeft / 60)).padStart(2, '0')}:{String(pixSecondsLeft % 60).padStart(2, '0')} — pague antes disso ou vai precisar gerar um novo código.
+            </p>
+          )}
           {paymentResult.pix.qrCodeBase64 && (
             <img
               src={`data:image/png;base64,${paymentResult.pix.qrCodeBase64}`}
