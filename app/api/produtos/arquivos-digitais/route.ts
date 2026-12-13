@@ -33,7 +33,12 @@ const ALLOWED_EXT: Record<string, string> = {
   xls: 'application/vnd.ms-excel',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
-const MAX_SIZE = 200 * 1024 * 1024 // 200MB
+// 50MB: limite global de tamanho de arquivo do plano Free do Supabase (não dá
+// pra passar disso sem upgrade de plano — supabase.com/docs/guides/platform/
+// storage, tabela "Max File Size Limit"). Criar o bucket pedindo mais do que
+// isso falha silenciosamente (ensureBucket nunca cria o bucket, nenhum
+// upload nunca funciona) sem avisar com clareza o motivo real do erro.
+const MAX_SIZE = 50 * 1024 * 1024 // 50MB
 const BUCKET = 'product-digital-files'
 
 async function ensureBucket() {
