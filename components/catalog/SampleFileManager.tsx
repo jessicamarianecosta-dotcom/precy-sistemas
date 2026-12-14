@@ -69,10 +69,19 @@ export function SampleFileManager({ productId }: { productId: string }) {
     }
   }
 
-  function copyLink() {
+  const linkInputRef = useRef<HTMLInputElement>(null)
+
+  async function copyLink() {
     if (!data?.sampleFileUrl) return
-    navigator.clipboard.writeText(data.sampleFileUrl)
-    toast('success', 'Link copiado!')
+    try {
+      await navigator.clipboard.writeText(data.sampleFileUrl)
+      toast('success', 'Link copiado!')
+    } catch {
+      // Clipboard API pode falhar em alguns navegadores/webviews — seleciona
+      // o texto do campo visível pra pessoa copiar manualmente (Ctrl+C / segurar e copiar).
+      linkInputRef.current?.select()
+      toast('error', 'Não deu pra copiar automático. O link já está selecionado, copie manualmente.')
+    }
   }
 
   return (
@@ -96,23 +105,38 @@ export function SampleFileManager({ productId }: { productId: string }) {
       ) : !data?.sampleFileUrl ? (
         <p className="text-xs text-text-muted">Nenhuma folha de teste cadastrada ainda.</p>
       ) : (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-primary-50/50 dark:bg-primary/5 px-2.5 py-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <FileText size={14} className="text-primary flex-shrink-0" />
-            <span className="text-xs font-medium text-text-primary dark:text-stone-200 truncate">{data.sampleFileName}</span>
-          </div>
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <button type="button" onClick={copyLink} title="Copiar link" className="p-1.5 rounded-lg hover:bg-primary-50 text-text-muted hover:text-primary">
-              <Copy size={13} />
-            </button>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-primary-50/50 dark:bg-primary/5 px-2.5 py-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <FileText size={14} className="text-primary flex-shrink-0" />
+              <span className="text-xs font-medium text-text-primary dark:text-stone-200 truncate">{data.sampleFileName}</span>
+            </div>
             <button
               type="button"
               onClick={() => { if (confirm('Remover a folha de teste?')) deleteMutation.mutate() }}
               title="Remover"
-              className="p-1.5 rounded-lg hover:bg-error-light text-text-muted hover:text-error"
+              className="p-1.5 rounded-lg hover:bg-error-light text-text-muted hover:text-error flex-shrink-0"
             >
               <Trash2 size={13} />
             </button>
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-text-secondary dark:text-stone-400 mb-1">
+              Link para compartilhar
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={linkInputRef}
+                type="text"
+                readOnly
+                value={data.sampleFileUrl}
+                onFocus={e => e.target.select()}
+                className="input text-xs flex-1 min-w-0"
+              />
+              <button type="button" onClick={copyLink} title="Copiar link" className="btn-secondary px-2.5 py-2 flex-shrink-0">
+                <Copy size={14} />
+              </button>
+            </div>
           </div>
         </div>
       )}
