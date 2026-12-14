@@ -85,7 +85,7 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
   // única vez, reaproveitado em reenvios do webhook.
   const { data: order } = await db
     .from('orders')
-    .select('digital_access_token, delivery_email, order_number, customers(email, name, phone)')
+    .select('digital_access_token, delivery_email, order_number, customers(email, name, phone), companies(name, logo_url, primary_color)')
     .eq('id', orderId)
     .single()
   if (!order) return
@@ -111,8 +111,16 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const customerName = esc(order.customers?.name ?? 'cliente')
     const orderNumber = esc(order.order_number || '')
+    // A loja (tenant) é quem vendeu de verdade — o e-mail tem que ter a cara
+    // dela (nome/logo/cor cadastrados), não do Precy+. O Precy+ aparece só
+    // como rodapé discreto ("entrega via..."), nunca como remetente principal.
+    const storeName = esc(order.companies?.name ?? 'Sua loja')
+    const storeLogo = order.companies?.logo_url as string | null
+    const storeColor = (order.companies?.primary_color as string | null) || '#8B6C4F'
     await sendTransactionalEmail({
       to: email,
+      from: 'contato@precyplus.com.br',
+      fromName: storeName,
       subject: `🎉 Seus arquivos do pedido ${order.order_number || ''} estão liberados`,
       html: `
 <!DOCTYPE html>
@@ -123,23 +131,24 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
 <tr><td align="center">
 <table role="presentation" width="100%" style="max-width:480px;background-color:#ffffff;border-radius:12px;overflow:hidden;">
 <tr><td style="background-color:#1C1714;padding:28px 32px;">
-<span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">Precy+</span>
+${storeLogo
+  ? `<img src="${storeLogo}" alt="${storeName}" style="max-height:40px;max-width:220px;display:block;">`
+  : `<span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">${storeName}</span>`
+}
 </td></tr>
 <tr><td style="padding:32px;">
 <h1 style="margin:0 0 16px 0;font-size:22px;color:#1a1a1a;">Oba, ${customerName}! Seu pedido chegou 🎉</h1>
-<p style="margin:0 0 14px 0;font-size:16px;line-height:1.6;color:#333333;">Seu pagamento do pedido <strong>${orderNumber}</strong> foi confirmado e seus arquivos já estão prontos pra baixar.</p>
-<p style="margin:0 0 20px 0;font-size:16px;line-height:1.6;color:#333333;">Muito obrigada por comprar com a gente — é gente como você que faz valer a pena continuar melhorando o Precy+ todo dia. 💛</p>
-<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:24px;">
-<tr><td style="background-color:#8B6C4F;border-radius:8px;">
+<p style="margin:0 0 14px 0;font-size:16px;line-height:1.6;color:#333333;">Seu pagamento do pedido <strong>${orderNumber}</strong> na <strong>${storeName}</strong> foi confirmado e seus arquivos já estão prontos pra baixar.</p>
+<p style="margin:0 0 20px 0;font-size:16px;line-height:1.6;color:#333333;">Muito obrigada por comprar com a gente! 💛</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">
+<tr><td style="background-color:${storeColor};border-radius:8px;">
 <a href="${link}" style="display:inline-block;padding:14px 28px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;">Acessar meus arquivos</a>
 </td></tr>
 </table>
-<div style="background-color:#f7f3ef;border-radius:10px;padding:16px 18px;margin-bottom:8px;">
-<p style="margin:0;font-size:14px;line-height:1.6;color:#555555;">💡 Conhece alguém que vende por encomenda e ainda precifica no chute? Manda o Precy+ pra pessoa — pode ser o empurrão que faltava pra ela parar de perder dinheiro.</p>
-</div>
 </td></tr>
 <tr><td style="padding:20px 32px;border-top:1px solid #eeeeee;">
-<p style="margin:0;font-size:13px;color:#999999;">Guarde este e-mail — você pode baixar os arquivos de novo quando quiser pelo mesmo link.</p>
+<p style="margin:0 0 8px 0;font-size:13px;color:#999999;">Guarde este e-mail — você pode baixar os arquivos de novo quando quiser pelo mesmo link.</p>
+<p style="margin:0;font-size:11px;color:#bbbbbb;">Entrega digital via <a href="https://precyplus.com.br" style="color:#bbbbbb;">Precy+</a> — o sistema de precificação e vendas que a ${storeName} usa.</p>
 </td></tr>
 </table>
 </td></tr>
