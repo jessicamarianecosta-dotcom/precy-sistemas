@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/format'
-import { ArrowLeft, Clock, Store, Loader2, CheckCircle, X, ZoomIn, MessageCircle, Truck, ListChecks, Play } from 'lucide-react'
+import { ArrowLeft, Clock, Store, Loader2, CheckCircle, X, ZoomIn, MessageCircle, Truck, ListChecks, Play, Download } from 'lucide-react'
 import { useCart } from '@/lib/catalog/useCart'
 import { OBSERVATION_MAX, cleanObservation } from '@/lib/catalog/observation'
 import { useToast } from '@/components/ui/Toaster'
@@ -29,6 +29,7 @@ interface ProductDetail {
   catalog_lead_time_days: number | null; catalog_checkout_mode: 'buy' | 'quote' | null
   catalog_category_id: string | null
   finishings: string[] | null; finishing_type: string | null; technical_notes: string | null
+  sample_file_url?: string | null; sample_file_name?: string | null
 }
 interface ProductImageRow { id: string; url: string; sort_order: number; media_type: 'image' | 'video'; is_primary: boolean; gallery_visible?: boolean }
 interface OptionRow {
@@ -116,7 +117,7 @@ export default function ProdutoLojaPage() {
     queryKey: ['loja-product', productId],
     queryFn: async () => {
       const { data, error } = await (supabase.from('products') as any)
-        .select('id, name, description, final_price, catalog_starting_price, catalog_promo_price, catalog_photos, catalog_lead_time_days, catalog_checkout_mode, catalog_category_id, finishings, finishing_type, technical_notes')
+        .select('id, name, description, final_price, catalog_starting_price, catalog_promo_price, catalog_photos, catalog_lead_time_days, catalog_checkout_mode, catalog_category_id, finishings, finishing_type, technical_notes, sample_file_url, sample_file_name')
         .eq('id', productId).eq('is_published_catalog', true).maybeSingle()
       if (error) throw error
       return data ?? null
@@ -695,6 +696,18 @@ export default function ProdutoLojaPage() {
               <button disabled={needsSelection} onClick={() => setShowQuoteForm(true)} className="w-full disabled:opacity-50 disabled:cursor-not-allowed px-4 py-3 rounded-xl font-semibold text-center transition-opacity hover:opacity-90" style={{ backgroundColor: 'var(--store-primary)', color: 'var(--store-button-text)' }}>
                 {needsSelection ? 'Selecione as opções' : 'Solicitar orçamento'}
               </button>
+            )}
+
+            {product.sample_file_url && (
+              <a
+                href={product.sample_file_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold border-2 transition-opacity hover:opacity-80"
+                style={{ borderColor: 'var(--store-primary)', color: 'var(--store-primary)' }}
+              >
+                <Download size={16} /> Baixar página de teste
+              </a>
             )}
           </div>
         </div>

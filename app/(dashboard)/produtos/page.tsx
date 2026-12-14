@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { ProductGalleryUpload } from '@/components/catalog/ProductGalleryUpload'
 import { DigitalFilesManager } from '@/components/catalog/DigitalFilesManager'
+import { SampleFileManager } from '@/components/catalog/SampleFileManager'
 import { CheckoutLinkManager } from '@/components/catalog/CheckoutLinkManager'
 import { VariationsEditor, type VariationsEditorHandle } from '@/components/catalog/VariationsEditor'
 import { ImportCatalogModal } from '@/components/catalog/ImportCatalogModal'
@@ -1633,6 +1634,15 @@ export default function ProdutosPage() {
                       <p className="text-[11px] text-text-muted dark:text-stone-500 mt-2">
                         Salve o produto primeiro para poder enviar os arquivos digitais.
                       </p>
+                    )}
+                    {editingId && (
+                      <div className="mt-3 p-3 rounded-xl bg-primary-50/50 dark:bg-primary/5">
+                        <p className="text-xs font-medium text-text-primary dark:text-stone-200 mb-2">Folha de teste (pública)</p>
+                        <p className="text-[11px] text-text-muted dark:text-stone-500 mb-2">
+                          Uma página de amostra que você pode mandar pro cliente testar antes de comprar — aparece com um link público na página do produto na loja.
+                        </p>
+                        <SampleFileManager productId={editingId} />
+                      </div>
                     )}
                   </div>
                 )}
