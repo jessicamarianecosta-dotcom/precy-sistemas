@@ -115,7 +115,11 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
     // dela (nome/logo/cor cadastrados), não do Precy+. O Precy+ aparece só
     // como rodapé discreto ("entrega via..."), nunca como remetente principal.
     const storeName = esc(order.companies?.name ?? 'Sua loja')
-    const storeLogo = order.companies?.logo_url as string | null
+    // Logo da loja removida do e-mail: muitos clientes de e-mail (Gmail app
+    // incluso) ignoram o tamanho controlado por CSS/atributos HTML pra
+    // imagens de origem externa, fazendo a logo aparecer gigante e quebrar o
+    // layout. Até existir um pipeline de redimensionamento real, só o nome
+    // da loja em texto.
     const storeColor = (order.companies?.primary_color as string | null) || '#8B6C4F'
     await sendTransactionalEmail({
       to: email,
@@ -131,10 +135,7 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
 <tr><td align="center">
 <table role="presentation" width="100%" style="max-width:480px;background-color:#ffffff;border-radius:12px;overflow:hidden;">
 <tr><td style="background-color:#1C1714;padding:28px 32px;">
-${storeLogo
-  ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background-color:#ffffff;border-radius:8px;padding:6px 10px;"><img src="${storeLogo}" alt="${storeName}" width="44" height="44" style="width:44px;height:44px;max-width:44px;max-height:44px;display:block;border-radius:4px;object-fit:cover;"></td></tr></table>`
-  : `<span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">${storeName}</span>`
-}
+<span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">${storeName}</span>
 </td></tr>
 <tr><td style="padding:32px;">
 <h1 style="margin:0 0 16px 0;font-size:22px;color:#1a1a1a;">Oba, ${customerName}! Seu pedido chegou 🎉</h1>
