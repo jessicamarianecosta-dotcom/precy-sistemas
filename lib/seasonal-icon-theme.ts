@@ -12,18 +12,11 @@
 
 export type IconTheme = "default" | "christmas";
 
-const DEFAULT_START = "2026-12-01T00:00:00-03:00";
-const DEFAULT_END = "2027-01-06T23:59:59-03:00";
-
+// Tema sazonal desativado — sempre volta pro ícone padrão, sem depender
+// de data nem de env var. Para reativar no futuro seria preciso mexer
+// aqui de novo.
 export function getIconTheme(): IconTheme {
-  const override = process.env.ICON_THEME;
-  if (override === "christmas" || override === "default") return override;
-
-  const start = new Date(process.env.ICON_THEME_START || DEFAULT_START);
-  const end = new Date(process.env.ICON_THEME_END || DEFAULT_END);
-  const now = new Date();
-
-  return now >= start && now <= end ? "christmas" : "default";
+  return "default";
 }
 
 export function isChristmasTheme(): boolean {

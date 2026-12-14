@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { sendTransactionalEmail } from '@/lib/email/resend'
+import { sendTransactionalEmail } from '@/lib/email/brevo'
 
 function generateToken() {
   return randomBytes(16).toString('base64url')
@@ -85,7 +85,7 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
   // única vez, reaproveitado em reenvios do webhook.
   const { data: order } = await db
     .from('orders')
-    .select('digital_access_token, delivery_email, order_number, customers(email, name, phone)')
+    .select('digital_access_token, delivery_email, order_number, customers(email, name, phone), companies(name, logo_url, primary_color)')
     .eq('id', orderId)
     .single()
   if (!order) return
@@ -108,17 +108,54 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
   if (email && token) {
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/$/, '')
     const link = `${appUrl}/loja/meus-arquivos/${token}`
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const customerName = esc(order.customers?.name ?? 'cliente')
+    const orderNumber = esc(order.order_number || '')
+    // A loja (tenant) é quem vendeu de verdade — o e-mail tem que ter a cara
+    // dela (nome/logo/cor cadastrados), não do Precy+. O Precy+ aparece só
+    // como rodapé discreto ("entrega via..."), nunca como remetente principal.
+    const storeName = esc(order.companies?.name ?? 'Sua loja')
+    // Logo da loja removida do e-mail: muitos clientes de e-mail (Gmail app
+    // incluso) ignoram o tamanho controlado por CSS/atributos HTML pra
+    // imagens de origem externa, fazendo a logo aparecer gigante e quebrar o
+    // layout. Até existir um pipeline de redimensionamento real, só o nome
+    // da loja em texto.
+    const storeColor = (order.companies?.primary_color as string | null) || '#8B6C4F'
     await sendTransactionalEmail({
       to: email,
-      subject: `Seus arquivos do pedido ${order.order_number || ''} estão liberados`,
+      from: 'contato@precyplus.com.br',
+      fromName: storeName,
+      subject: `🎉 Seus arquivos do pedido ${order.order_number || ''} estão liberados`,
       html: `
-        <div style="font-family: sans-serif; max-width: 480px; margin: 0 auto;">
-          <p>Olá, ${order.customers?.name ?? ''}!</p>
-          <p>O pagamento do seu pedido <strong>${order.order_number || ''}</strong> foi confirmado e seus arquivos já estão disponíveis para download.</p>
-          <p><a href="${link}" style="display:inline-block;background:#8B6C4F;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;">Acessar meus arquivos</a></p>
-          <p style="font-size:12px;color:#666;">Guarde este e-mail — você pode baixar os arquivos novamente quando quiser pelo mesmo link.</p>
-        </div>
-      `,
+<!DOCTYPE html>
+<html lang="pt-br">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background-color:#f4f4f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f4;padding:24px 0;">
+<tr><td align="center">
+<table role="presentation" width="100%" style="max-width:480px;background-color:#ffffff;border-radius:12px;overflow:hidden;">
+<tr><td style="background-color:#1C1714;padding:28px 32px;">
+<span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">${storeName}</span>
+</td></tr>
+<tr><td style="padding:32px;">
+<h1 style="margin:0 0 16px 0;font-size:22px;color:#1a1a1a;">Oba, ${customerName}! Seu pedido chegou 🎉</h1>
+<p style="margin:0 0 14px 0;font-size:16px;line-height:1.6;color:#333333;">Seu pagamento do pedido <strong>${orderNumber}</strong> na <strong>${storeName}</strong> foi confirmado e seus arquivos já estão prontos pra baixar.</p>
+<p style="margin:0 0 20px 0;font-size:16px;line-height:1.6;color:#333333;">Muito obrigada por comprar com a gente! 💛</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">
+<tr><td style="background-color:${storeColor};border-radius:8px;">
+<a href="${link}" style="display:inline-block;padding:14px 28px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;">Acessar meus arquivos</a>
+</td></tr>
+</table>
+</td></tr>
+<tr><td style="padding:20px 32px;border-top:1px solid #eeeeee;">
+<p style="margin:0 0 8px 0;font-size:13px;color:#999999;">Guarde este e-mail — você pode baixar os arquivos de novo quando quiser pelo mesmo link.</p>
+<p style="margin:0;font-size:11px;color:#bbbbbb;">Entrega digital via <a href="https://precyplus.com.br" style="color:#bbbbbb;">Precy+</a> — o sistema de precificação e vendas que a ${storeName} usa.</p>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`,
     }).catch(err => console.error('[digitalDelivery] falha ao enviar e-mail (entrega já liberada):', err))
   }
 }
