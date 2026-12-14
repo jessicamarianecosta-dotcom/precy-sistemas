@@ -132,7 +132,7 @@ export async function grantDigitalDeliveries(orderId: string, companyId: string)
 <table role="presentation" width="100%" style="max-width:480px;background-color:#ffffff;border-radius:12px;overflow:hidden;">
 <tr><td style="background-color:#1C1714;padding:28px 32px;">
 ${storeLogo
-  ? `<img src="${storeLogo}" alt="${storeName}" style="max-height:40px;max-width:220px;display:block;">`
+  ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background-color:#ffffff;border-radius:8px;padding:6px 10px;"><img src="${storeLogo}" alt="${storeName}" width="44" height="44" style="width:44px;height:44px;max-width:44px;max-height:44px;display:block;border-radius:4px;object-fit:cover;"></td></tr></table>`
   : `<span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">${storeName}</span>`
 }
 </td></tr>
