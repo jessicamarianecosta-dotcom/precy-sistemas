@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { sendTransactionalEmail } from '@/lib/email/resend'
+import { sendTransactionalEmail } from '@/lib/email/brevo'
 
 function generateToken() {
   return randomBytes(16).toString('base64url')
