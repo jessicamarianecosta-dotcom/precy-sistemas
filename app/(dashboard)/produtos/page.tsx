@@ -1641,7 +1641,7 @@ export default function ProdutosPage() {
                         <p className="text-[11px] text-text-muted dark:text-stone-500 mb-2">
                           Uma página de amostra que você pode mandar pro cliente testar antes de comprar — aparece com um link público na página do produto na loja.
                         </p>
-                        <SampleFileManager productId={editingId} />
+                        <SampleFileManager productId={editingId} storeSlug={storeSlug} />
                       </div>
                     )}
                   </div>

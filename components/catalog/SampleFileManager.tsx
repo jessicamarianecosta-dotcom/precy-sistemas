@@ -12,11 +12,19 @@ import { SAMPLE_FILE_MAX_SIZE } from '@/lib/catalog/sampleFiles'
  * arquivos digitais (DigitalFilesManager): bucket público, upload direto
  * (sem signed URL) já que o arquivo é sempre pequeno (uma página).
  */
-export function SampleFileManager({ productId }: { productId: string }) {
+export function SampleFileManager({ productId, storeSlug }: { productId: string; storeSlug?: string | null }) {
   const { toast } = useToast()
   const qc = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+
+  // Link compartilhado é a página do produto na loja (não o arquivo cru):
+  // lá já tem o botão "Baixar página de teste", além de descrição, preço e
+  // o botão de comprar — mais útil pra mandar pro cliente do que um link
+  // direto pro PDF/imagem.
+  const productPageUrl = storeSlug && typeof window !== 'undefined'
+    ? `${window.location.origin}/loja/${storeSlug}/produto/${productId}`
+    : null
 
   const { data, isLoading } = useQuery({
     queryKey: ['product-sample-file', productId],
@@ -72,9 +80,9 @@ export function SampleFileManager({ productId }: { productId: string }) {
   const linkInputRef = useRef<HTMLInputElement>(null)
 
   async function copyLink() {
-    if (!data?.sampleFileUrl) return
+    if (!productPageUrl) return
     try {
-      await navigator.clipboard.writeText(data.sampleFileUrl)
+      await navigator.clipboard.writeText(productPageUrl)
       toast('success', 'Link copiado!')
     } catch {
       // Clipboard API pode falhar em alguns navegadores/webviews — seleciona
@@ -122,21 +130,27 @@ export function SampleFileManager({ productId }: { productId: string }) {
           </div>
           <div>
             <label className="block text-[11px] font-medium text-text-secondary dark:text-stone-400 mb-1">
-              Link para compartilhar
+              Link para compartilhar (página do produto na loja)
             </label>
-            <div className="flex items-center gap-1.5">
-              <input
-                ref={linkInputRef}
-                type="text"
-                readOnly
-                value={data.sampleFileUrl}
-                onFocus={e => e.target.select()}
-                className="input text-xs flex-1 min-w-0"
-              />
-              <button type="button" onClick={copyLink} title="Copiar link" className="btn-secondary px-2.5 py-2 flex-shrink-0">
-                <Copy size={14} />
-              </button>
-            </div>
+            {productPageUrl ? (
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={linkInputRef}
+                  type="text"
+                  readOnly
+                  value={productPageUrl}
+                  onFocus={e => e.target.select()}
+                  className="input text-xs flex-1 min-w-0"
+                />
+                <button type="button" onClick={copyLink} title="Copiar link" className="btn-secondary px-2.5 py-2 flex-shrink-0">
+                  <Copy size={14} />
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-text-muted dark:text-stone-500">
+                Publique o produto no Catálogo Online pra gerar o link da página na loja.
+              </p>
+            )}
           </div>
         </div>
       )}
