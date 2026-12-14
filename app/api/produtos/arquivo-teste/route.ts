@@ -87,8 +87,10 @@ export async function POST(request: Request) {
   }
 
   const { data: publicUrlData } = supabaseAdmin.storage.from(SAMPLE_FILE_BUCKET).getPublicUrl(storagePath)
-  // Evita cache de navegador/CDN servindo a versão antiga depois de substituir.
-  const publicUrl = `${publicUrlData.publicUrl}?v=${Date.now()}`
+  // `download` força Content-Disposition: attachment (sem isso o navegador só
+  // abre a imagem/PDF na tela, não baixa) — e o nome evita salvar como "amostra.jpg".
+  // `v` evita cache de navegador/CDN servindo a versão antiga depois de substituir.
+  const publicUrl = `${publicUrlData.publicUrl}?download=${encodeURIComponent(file.name)}&v=${Date.now()}`
 
   const { error: updateError } = await (supabaseAdmin.from('products') as any)
     .update({ sample_file_url: publicUrl, sample_file_name: file.name })
