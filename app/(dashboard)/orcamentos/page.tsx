@@ -12,6 +12,7 @@ import { clsx } from 'clsx'
 import { format, addDays, differenceInCalendarDays, startOfDay } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { formatCurrency } from '@/lib/utils/format'
+import { onlyDigits } from '@/lib/utils/mask'
 import {
   FileText, Plus, X, Loader2, Trash2, Download,
   CheckCircle, XCircle, Clock, Send, ChevronRight,
@@ -106,6 +107,7 @@ const DEFAULT_PRODUCTION_DAYS='2 a 3 dias úteis'
 export default function OrcamentosPage() {
   const supabase=createClient(), qc=useQueryClient(), {toast}=useToast(), {companyId}=useCompanyId()
   const [showWizard,setShowWizard]=useState(false)
+  const [search,setSearch]=useState('')
   const [editingBudgetId,setEditingBudgetId]=useState<string|null>(null)
   // true só quando o wizard foi aberto via "Editar" num orçamento que já existia
   // antes desta sessão — usado apenas para textos da UI (título, toast), nunca
@@ -189,7 +191,7 @@ export default function OrcamentosPage() {
   const {data:budgets,isLoading}=useQuery<any[]>({
     queryKey:['budgets',companyId],enabled:!!companyId,
     queryFn:async()=>{
-      const r:any=await supabase.from('budgets').select('*,customers(name,email,phone,city,state,cpf_cnpj)').eq('company_id',companyId!).order('created_at',{ascending:false})
+      const r:any=await supabase.from('budgets').select('*,customers(name,email,phone,city,state,cpf_cnpj),budget_items(name,description)').eq('company_id',companyId!).order('created_at',{ascending:false})
       return r?.data??[]
     },
   })
@@ -230,6 +232,19 @@ export default function OrcamentosPage() {
   const total=Math.max(0,subtotal+Number(deliveryFee)-totalDisc)
   const filteredCustomers=(customers??[]).filter(c=>clientSearch===''||c.name.toLowerCase().includes(clientSearch.toLowerCase()))
   const filteredProducts=(products??[]).filter(p=>prodSearch===''||p.name.toLowerCase().includes(prodSearch.toLowerCase()))
+  // Busca da lista de orçamentos: número, cliente, CPF/CNPJ, telefone, descrição dos itens e valor total.
+  const filteredBudgets=(budgets??[]).filter((b:any)=>{
+    if(!search.trim())return true
+    const q=search.trim().toLowerCase()
+    const qDigits=onlyDigits(search)
+    const customer=b.customers as any
+    const itemsText=((b.budget_items as any[])??[]).map(i=>`${i.name||''} ${i.description||''}`).join(' ')
+    const haystack=[b.budget_number,customer?.name,itemsText,fmt(Number(b.total)),b.total]
+      .filter(Boolean).join(' ').toLowerCase()
+    if(haystack.includes(q))return true
+    if(qDigits.length>=3&&(onlyDigits(customer?.cpf_cnpj).includes(qDigits)||onlyDigits(customer?.phone).includes(qDigits)))return true
+    return false
+  })
 
   function goNext(){setStep(s=>Math.min(5,s+1)as Step)}
   function goPrev(){setStep(s=>Math.max(1,s-1)as Step)}
@@ -876,9 +891,26 @@ export default function OrcamentosPage() {
     <div className="page-enter">
       <Header title="Orçamentos" subtitle="Crie e envie orçamentos profissionais"/>
       <div className="p-3 sm:p-5 lg:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <p className="text-sm text-text-secondary dark:text-stone-400">{budgets?.length??0} orçamento{budgets?.length!==1?'s':''}</p>
-          <button onClick={openWizard} className="btn-primary flex items-center gap-2 flex-shrink-0"><Plus size={16}/>Novo Orçamento</button>
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center flex-1">
+            <p className="text-sm text-text-secondary dark:text-stone-400 flex-shrink-0">
+              {filteredBudgets.length} orçamento{filteredBudgets.length!==1?'s':''}
+              {search.trim()&&(budgets?.length??0)!==filteredBudgets.length?` de ${budgets?.length??0}`:''}
+            </p>
+            {!!budgets?.length&&(
+              <div className="relative sm:max-w-xs flex-1">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"/>
+                <input
+                  type="text"
+                  placeholder="Buscar por número, cliente, CPF/CNPJ, telefone, item ou valor..."
+                  className="input pl-9 w-full"
+                  value={search}
+                  onChange={e=>setSearch(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+          <button onClick={openWizard} className="btn-primary flex items-center gap-2 flex-shrink-0 justify-center"><Plus size={16}/>Novo Orçamento</button>
         </div>
 
         {/* ── Card informativo fiscal ── */}
@@ -893,10 +925,12 @@ export default function OrcamentosPage() {
         <div className="card p-0 overflow-hidden">
           {isLoading?(<div className="p-6"><SkeletonTable rows={4}/></div>):!budgets?.length?(
             <EmptyState icon={FileText} title="Nenhum orçamento ainda" description="Crie orçamentos profissionais com PDF para enviar aos seus clientes." action={{label:'+ Novo Orçamento',onClick:openWizard}}/>
+          ):!filteredBudgets.length?(
+            <EmptyState icon={Search} title="Nenhum orçamento encontrado" description="Tente buscar por outro número, cliente, CPF/CNPJ, telefone, item ou valor."/>
           ):(
             <>
               <div className="md:hidden divide-y divide-border dark:divide-border-dark">
-                {budgets.map((b:any)=>{
+                {filteredBudgets.map((b:any)=>{
                   const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
                   return(
                     <div key={b.id} className="p-4">
@@ -906,7 +940,7 @@ export default function OrcamentosPage() {
                           <p className="text-sm font-semibold text-text-primary dark:text-stone-100 mt-0.5">{(b.customers as any)?.name??'Sem cliente'}</p>
                           {/* Badge de pedido vinculado */}
                           {b.converted_to_order_id && (
-                            <a href="/pedidos" className="inline-flex items-center gap-1 mt-1 text-[10px] font-medium text-success-dark dark:text-success bg-success-light dark:bg-success/10 px-2 py-0.5 rounded-full hover:opacity-80 transition-opacity">
+                            <a href={`/pedidos?open=${b.converted_to_order_id}`} className="inline-flex items-center gap-1 mt-1 text-[10px] font-medium text-success-dark dark:text-success bg-success-light dark:bg-success/10 px-2 py-0.5 rounded-full hover:opacity-80 transition-opacity">
                               <CheckCircle size={9}/> Pedido criado
                             </a>
                           )}
@@ -956,7 +990,7 @@ export default function OrcamentosPage() {
                     ))}
                   </tr></thead>
                   <tbody>
-                    {budgets.map((b:any)=>{
+                    {filteredBudgets.map((b:any)=>{
                       const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
                       const Ic=cfg.icon
                       return(
@@ -965,7 +999,7 @@ export default function OrcamentosPage() {
                           <td className="p-4">
                             <p className="text-sm text-text-primary dark:text-stone-100">{(b.customers as any)?.name??'—'}</p>
                             {b.converted_to_order_id && (
-                              <a href="/pedidos" className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-medium text-success-dark dark:text-success hover:opacity-80">
+                              <a href={`/pedidos?open=${b.converted_to_order_id}`} className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-medium text-success-dark dark:text-success hover:opacity-80">
                                 <CheckCircle size={9}/> Pedido vinculado
                               </a>
                             )}
@@ -999,7 +1033,7 @@ export default function OrcamentosPage() {
                                   {converting===b.id?'…':'Aprovar'}
                                 </button>
                               ) : b.converted_to_order_id ? (
-                                <a href="/pedidos" title="Ver pedido" className="p-1.5 rounded-lg text-success hover:bg-success-light transition-colors">
+                                <a href={`/pedidos?open=${b.converted_to_order_id}`} title="Ver pedido" className="p-1.5 rounded-lg text-success hover:bg-success-light transition-colors">
                                   <ExternalLink size={14}/>
                                 </a>
                               ) : null}

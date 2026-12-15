@@ -940,7 +940,7 @@ function DashboardProView({
                 <div className="space-y-1.5">
                   {/* Pedidos com entrega hoje */}
                   {(todayOrders ?? []).map((o: any) => (
-                    <Link key={o.id} href="/pedidos"
+                    <Link key={o.id} href={`/pedidos?open=${o.id}`}
                       className="flex items-center gap-2.5 p-2.5 rounded-xl border border-border dark:border-border-dark hover:border-primary/40 hover:bg-primary-50/30 dark:hover:bg-primary/5 transition-all group">
                       <div className={clsx('w-1 self-stretch rounded-full flex-shrink-0',
                         o.status === 'production' ? 'bg-blue-400' : o.status === 'ready' ? 'bg-green-400' : 'bg-amber-400'
@@ -1040,7 +1040,7 @@ function DashboardProView({
                 <div className="space-y-1">
                   {[...((next7Orders ?? []).map((o: any) => ({
                     id: o.id, date: o.due_date?.split('T')[0], type: 'order',
-                    title: o.service_name || 'Pedido', sub: o.customers?.name ?? '—', href: '/pedidos',
+                    title: o.service_name || 'Pedido', sub: o.customers?.name ?? '—', href: `/pedidos?open=${o.id}`,
                     priority: o.priority, badge: '📦', badgeColor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
                   }))),
                   ...((next7Tasks ?? []).map((t: any) => ({
@@ -1158,9 +1158,9 @@ function DashboardEssencialView({
   // Próximos compromissos: hoje primeiro, depois os próximos 7 dias — lista
   // curta e direta, sem seção separada de "agenda completa" na home.
   const compromissos = [
-    ...(todayOrders ?? []).map((o: any) => ({ id: `o-${o.id}`, title: o.service_name || 'Pedido', sub: o.customers?.name ?? '—', when: 'Hoje', href: '/pedidos' })),
+    ...(todayOrders ?? []).map((o: any) => ({ id: `o-${o.id}`, title: o.service_name || 'Pedido', sub: o.customers?.name ?? '—', when: 'Hoje', href: `/pedidos?open=${o.id}` })),
     ...(todayTasks  ?? []).map((t: any) => ({ id: `t-${t.id}`, title: t.title, sub: t.time ? t.time.slice(0, 5) + ' h' : 'Hoje', when: 'Hoje', href: '/agenda' })),
-    ...(next7Orders ?? []).map((o: any) => ({ id: `o7-${o.id}`, title: o.service_name || 'Pedido', sub: o.customers?.name ?? '—', when: format(new Date((o.due_date ?? '').split('T')[0] + 'T12:00:00'), "dd/MM", { locale: ptBR }), href: '/pedidos' })),
+    ...(next7Orders ?? []).map((o: any) => ({ id: `o7-${o.id}`, title: o.service_name || 'Pedido', sub: o.customers?.name ?? '—', when: format(new Date((o.due_date ?? '').split('T')[0] + 'T12:00:00'), "dd/MM", { locale: ptBR }), href: `/pedidos?open=${o.id}` })),
     ...(next7Tasks  ?? []).map((t: any) => ({ id: `t7-${t.id}`, title: t.title, sub: t.time ? t.time.slice(0, 5) + ' h' : '', when: format(new Date(t.date + 'T12:00:00'), "dd/MM", { locale: ptBR }), href: '/agenda' })),
   ].slice(0, 6)
 

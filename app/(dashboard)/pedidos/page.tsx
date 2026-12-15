@@ -73,6 +73,7 @@ import { format, parseISO, addDays } from 'date-fns'
 
 import { ptBR } from 'date-fns/locale'
 import { formatCurrency as fmtGlobal } from '@/lib/utils/format'
+import { onlyDigits } from '@/lib/utils/mask'
 import { useSubscription } from '@/hooks/useSubscription'
 import { recalcOrderPaymentStatus, recalcCustomerTotalPurchases, registerSchedulePayment, syncOrderPaymentSchedule } from '@/lib/orders/recalc'
 import { PdfExportMenu, type PdfMode } from '@/components/orders/PdfExportMenu'
@@ -459,7 +460,7 @@ function PedidosPage() {
     queryFn: async () => {
       const response: any = await supabase
         .from('orders')
-        .select('*, customers(name, phone)')
+        .select('*, customers(name, phone, cpf_cnpj), order_items(name, description)')
         .eq('company_id', companyId!)
         .order('created_at', { ascending: false })
       return response?.data ?? []
@@ -1830,12 +1831,18 @@ function PedidosPage() {
   ───────────────────────────────────────────── */
 
   const filtered = orders?.filter((o: any) => {
-    const customerName = (o.customers as any)?.name?.toString()?.toLowerCase() ?? ''
-    const serviceName = o.service_name?.toLowerCase?.() ?? ''
-    return (
-      customerName.includes(search.toLowerCase()) ||
-      serviceName.includes(search.toLowerCase())
-    )
+    if (!search.trim()) return true
+    const q = search.trim().toLowerCase()
+    const qDigits = onlyDigits(search)
+    const customer = o.customers as any
+    const itemsText = ((o.order_items as any[]) ?? []).map(i => `${i.name || ''} ${i.description || ''}`).join(' ')
+    const haystack = [
+      o.order_number, customer?.name, o.service_name, o.description, itemsText,
+      formatCurrency(Number(o.total) || 0), o.total,
+    ].filter(Boolean).join(' ').toLowerCase()
+    if (haystack.includes(q)) return true
+    if (qDigits.length >= 3 && (onlyDigits(customer?.cpf_cnpj).includes(qDigits) || onlyDigits(customer?.phone).includes(qDigits))) return true
+    return false
   }) ?? []
 
   /* ─────────────────────────────────────────────
@@ -1968,7 +1975,7 @@ function PedidosPage() {
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
               <input
                 type="text"
-                placeholder="Buscar pedidos..."
+                placeholder="Buscar por número, cliente, CPF/CNPJ, telefone, item ou valor..."
                 className="input pl-9 w-full"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
