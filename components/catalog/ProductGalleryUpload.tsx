@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { Loader2, Star, Trash2, RefreshCw, Plus, AlertCircle, Play, Film } from 'lucide-react'
 import { clsx } from 'clsx'
-import { uploadFileXhr } from '@/lib/catalog/useImageUploadXhr'
+import { uploadFileXhr, type UploadedFile } from '@/lib/catalog/useImageUploadXhr'
 import { compressImage } from '@/lib/catalog/useImageCompression'
 
 interface ProductMedia {
@@ -38,6 +38,40 @@ function readVideoDuration(file: File): Promise<number> {
     video.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não foi possível ler o vídeo.')) }
     video.src = url
   })
+}
+
+/**
+ * Envia o vídeo direto ao Supabase Storage via signed upload URL, sem passar
+ * pela rota serverless /api/catalogo/upload — essa rota roda na Vercel, que
+ * tem limite rígido de ~4.5MB de corpo de requisição (não configurável),
+ * bem abaixo dos até 25MB permitidos aqui. Antes disso, QUALQUER vídeo
+ * acima de ~4.5MB (a imensa maioria, já que celular grava bem mais denso
+ * que isso em poucos segundos) falhava com "Erro ao enviar arquivo",
+ * mesmo em H.264 e dentro do limite informado na tela. Mesmo padrão já
+ * usado para arquivos digitais (ver DigitalFilesManager.tsx).
+ */
+async function uploadVideoDirect(
+  file: File,
+  productId: string,
+  onProgress?: (percent: number) => void
+): Promise<UploadedFile> {
+  onProgress?.(0)
+  const startRes = await fetch('/api/catalogo/upload-video-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productId, fileSize: file.size }),
+  })
+  const startJson = await startRes.json()
+  if (!startRes.ok) throw new Error(startJson.error ?? 'Erro ao preparar envio do vídeo.')
+
+  const supabase = createClient()
+  const { error: uploadError } = await supabase.storage
+    .from('catalog-photos')
+    .uploadToSignedUrl(startJson.storagePath, startJson.token, file, { contentType: startJson.mimeType })
+  if (uploadError) throw new Error(uploadError.message ?? 'Erro ao enviar vídeo.')
+
+  onProgress?.(100)
+  return { url: startJson.url, path: startJson.storagePath, mimeType: startJson.mimeType, fileSize: file.size }
 }
 
 async function deleteStorageFile(path: string | null) {
@@ -171,7 +205,7 @@ export function ProductGalleryUpload({ productId, companyId }: Props) {
       if (duration > MAX_VIDEO_SECONDS + 0.5) {
         throw new Error(`O vídeo tem ${duration.toFixed(0)}s — o máximo permitido é ${MAX_VIDEO_SECONDS}s.`)
       }
-      const uploaded = await uploadFileXhr(file, { productId, mediaType: 'video', duration }, setProgress)
+      const uploaded = await uploadVideoDirect(file, productId, setProgress)
       const { error } = await (supabase.from('product_images') as any)
         .insert({
           product_id: productId, company_id: companyId, url: uploaded.url, sort_order: 0,
@@ -191,7 +225,7 @@ export function ProductGalleryUpload({ productId, companyId }: Props) {
       if (duration > MAX_VIDEO_SECONDS + 0.5) {
         throw new Error(`O vídeo tem ${duration.toFixed(0)}s — o máximo permitido é ${MAX_VIDEO_SECONDS}s.`)
       }
-      const uploaded = await uploadFileXhr(file, { productId, mediaType: 'video', duration }, setProgress)
+      const uploaded = await uploadVideoDirect(file, productId, setProgress)
       const { error } = await (supabase.from('product_images') as any)
         .update({
           url: uploaded.url, storage_path: uploaded.path, mime_type: uploaded.mimeType,
