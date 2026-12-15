@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useCompanyId } from '@/hooks/useCompanyId'
 import { Header } from '@/components/layout/Header'
@@ -14,11 +14,17 @@ import { formatCurrency } from '@/lib/utils/format'
 import { normalizePhoneToWhatsapp, openWhatsappConversation } from '@/lib/orders/whatsapp'
 import { fetchOrderReceivables, type OrderReceivable } from '@/lib/orders/receivables'
 import { GerarCobrancaClienteModal } from '@/components/finance/GerarCobrancaClienteModal'
+import { ReceberClienteModal } from '@/components/finance/ReceberClienteModal'
+import { UsarCreditoModal } from '@/components/finance/UsarCreditoModal'
+import {
+  fetchCustomerCredit, fetchCustomerReceipts, reverseCustomerReceipt,
+  type CustomerReceipt,
+} from '@/lib/finance/customerReceipt'
 import {
   ArrowLeft, Edit2, MessageCircle, Mail, Phone, MapPin, Calendar,
   Loader2, UserX, Wallet, TrendingUp, AlertTriangle, ArrowDownCircle,
   ShoppingBag, X, Package, CreditCard, FileText, History,
-  LayoutGrid, ClipboardList, Receipt,
+  LayoutGrid, ClipboardList, Receipt, Coins, Undo2, HandCoins,
 } from 'lucide-react'
 
 /* ─── Tipos ─── */
@@ -137,6 +143,7 @@ const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
 export default function FichaClientePage() {
   const supabase = createClient()
   const router = useRouter()
+  const queryClient = useQueryClient()
   const params = useParams<{ id: string }>()
   const customerId = params.id
   const { companyId } = useCompanyId()
@@ -144,6 +151,9 @@ export default function FichaClientePage() {
   const [tab, setTab] = useState<TabId>('visao')
   const [detailOrder, setDetailOrder] = useState<OrderRow | null>(null)
   const [showGerarCobranca, setShowGerarCobranca] = useState(false)
+  const [showReceber, setShowReceber] = useState(false)
+  const [showUsarCredito, setShowUsarCredito] = useState(false)
+  const [reversingId, setReversingId] = useState<string | null>(null)
   const [filterStatus, setFilterStatus] = useState<string>('')
   const [filterSituacao, setFilterSituacao] = useState<string>('')
   const [filterFrom, setFilterFrom] = useState<string>('')
@@ -212,6 +222,32 @@ export default function FichaClientePage() {
         .eq('customer_id', customerId).eq('company_id', companyId!)
         .order('created_at', { ascending: false })
       return (data as BudgetRow[]) ?? []
+    },
+  })
+
+  const { data: creditBalance } = useQuery<number>({
+    queryKey: ['customer-credit', customerId, companyId],
+    enabled: !!customerId && !!companyId,
+    queryFn: async () => fetchCustomerCredit(supabase, companyId!, customerId),
+  })
+
+  const { data: receipts } = useQuery<CustomerReceipt[]>({
+    queryKey: ['customer-receipts', customerId, companyId],
+    enabled: !!customerId && !!companyId,
+    queryFn: async () => fetchCustomerReceipts(supabase, companyId!, customerId),
+  })
+
+  const reverseMutation = useMutation({
+    mutationFn: async (receiptId: string) => {
+      const userId = (await supabase.auth.getUser()).data.user?.id ?? null
+      return reverseCustomerReceipt(supabase, { receiptId, companyId: companyId!, customerId, reversedBy: userId })
+    },
+    onSuccess: () => {
+      ;['customer-receivables', 'customer-receipts', 'customer-credit', 'customer-orders',
+        'customer-payment-history', 'customer-detail', 'contas-a-receber', 'financial-transactions',
+        'transactions', 'dashboard', 'orders', 'payment_history', 'payment_schedule',
+      ].forEach(key => queryClient.invalidateQueries({ queryKey: [key] }))
+      setReversingId(null)
     },
   })
 
@@ -374,6 +410,7 @@ export default function FichaClientePage() {
     { icon: ShoppingBag, label: 'Total em Compras', value: formatCurrency(totalCompras), color: 'text-primary', bg: 'bg-primary-50 dark:bg-primary/10' },
     { icon: Wallet, label: 'Total Recebido', value: formatCurrency(totalRecebido), color: 'text-success', bg: 'bg-success-light dark:bg-success/10' },
     { icon: TrendingUp, label: 'A Receber', value: formatCurrency(totalAReceber), color: 'text-warning', bg: 'bg-warning-light dark:bg-warning/10' },
+    { icon: Coins, label: 'Crédito Disponível', value: formatCurrency(creditBalance ?? 0), color: 'text-primary', bg: 'bg-primary-50 dark:bg-primary/10' },
     { icon: ArrowDownCircle, label: 'Pago ao Cliente', value: formatCurrency(totalPagoAoCliente), color: 'text-info', bg: 'bg-info-light dark:bg-info/10' },
     {
       icon: ClipboardList, label: 'Pedidos',
@@ -430,12 +467,15 @@ export default function FichaClientePage() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
               {customer.phone && (
                 <button onClick={handleWhatsApp} className="btn-secondary flex items-center gap-2">
                   <MessageCircle size={14} /> WhatsApp
                 </button>
               )}
+              <button onClick={() => setShowReceber(true)} className="btn-secondary flex items-center gap-2">
+                <HandCoins size={14} /> Registrar recebimento
+              </button>
               <button onClick={() => router.push(`/clientes?edit=${customer.id}`)} className="btn-primary flex items-center gap-2">
                 <Edit2 size={14} /> Editar cadastro
               </button>
@@ -444,7 +484,7 @@ export default function FichaClientePage() {
         </div>
 
         {/* ── Cards resumo ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
           {cards.map(c => {
             const Icon = c.icon
             return (
@@ -631,15 +671,26 @@ export default function FichaClientePage() {
                 <h3 className="text-sm font-semibold text-text-primary dark:text-stone-100 flex items-center gap-1.5">
                   <CreditCard size={14} /> Contas a receber
                 </h3>
-                {openOrdersForCharge.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowGerarCobranca(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-white hover:bg-primary/90"
-                  >
-                    <Receipt size={13} /> Gerar aviso de cobrança
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {(creditBalance ?? 0) > 0 && openOrdersForCharge.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowUsarCredito(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary/10"
+                    >
+                      <Coins size={13} /> Usar crédito
+                    </button>
+                  )}
+                  {openOrdersForCharge.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowGerarCobranca(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-white hover:bg-primary/90"
+                    >
+                      <Receipt size={13} /> Gerar aviso de cobrança
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="card p-0 overflow-hidden">
                 {(receivables ?? []).length === 0 ? (
@@ -668,6 +719,77 @@ export default function FichaClientePage() {
                             <td className="px-4 py-3 text-xs text-warning-dark whitespace-nowrap">{formatCurrency(r.balance)}</td>
                             <td className="px-4 py-3 text-xs text-text-secondary dark:text-stone-400 whitespace-nowrap capitalize">{r.paymentMethod ?? '—'}</td>
                             <td className="px-4 py-3 whitespace-nowrap"><Badge label={RECEIVABLE_LABELS[r.status]} className={RECEIVABLE_COLORS[r.status]} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Recebimentos com distribuição automática por cliente */}
+            <div>
+              <h3 className="text-sm font-semibold text-text-primary dark:text-stone-100 mb-2 flex items-center gap-1.5">
+                <HandCoins size={14} /> Recebimentos (distribuição automática)
+              </h3>
+              <div className="card p-0 overflow-hidden">
+                {(receipts ?? []).length === 0 ? (
+                  <EmptyState icon={HandCoins} title="Nenhum recebimento por cliente" description="Recebimentos registrados via 'Registrar recebimento' aparecem aqui." />
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b border-border dark:border-border-dark">
+                          {['Data', 'Origem', 'Valor', 'Crédito gerado', 'Crédito usado', 'Situação', ''].map(h => (
+                            <th key={h} className="text-left text-xs font-semibold text-text-muted dark:text-stone-400 uppercase tracking-wider px-4 py-3 whitespace-nowrap">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(receipts ?? []).map(rc => (
+                          <tr key={rc.id} className="border-b border-border dark:border-border-dark last:border-0">
+                            <td className="px-4 py-3 text-xs text-text-secondary dark:text-stone-400 whitespace-nowrap">
+                              {format(new Date(rc.paymentDate + 'T00:00:00'), 'dd/MM/yyyy', { locale: ptBR })}
+                            </td>
+                            <td className="px-4 py-3 text-xs text-text-secondary dark:text-stone-400 whitespace-nowrap capitalize">
+                              {rc.source === 'credito' ? 'Uso de crédito' : (rc.paymentMethod ?? '—')}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-bold text-text-primary dark:text-stone-100 whitespace-nowrap">{formatCurrency(rc.amount)}</td>
+                            <td className="px-4 py-3 text-xs text-success-dark whitespace-nowrap">{rc.creditGenerated > 0 ? formatCurrency(rc.creditGenerated) : '—'}</td>
+                            <td className="px-4 py-3 text-xs text-info whitespace-nowrap">{rc.creditUsed > 0 ? formatCurrency(rc.creditUsed) : '—'}</td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <Badge
+                                label={rc.status === 'estornado' ? 'Estornado' : 'Ativo'}
+                                className={rc.status === 'estornado' ? 'bg-stone-100 text-stone-500 dark:bg-stone-800' : 'bg-success-light text-success-dark dark:bg-success/10'}
+                              />
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              {rc.status === 'ativo' && (
+                                reversingId === rc.id ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      onClick={() => reverseMutation.mutate(rc.id)}
+                                      disabled={reverseMutation.isPending}
+                                      className="text-[11px] font-semibold text-error hover:underline disabled:opacity-50"
+                                    >
+                                      Confirmar estorno
+                                    </button>
+                                    <button onClick={() => setReversingId(null)} className="text-[11px] text-text-muted hover:underline">
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReversingId(rc.id)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-text-muted hover:text-error"
+                                  >
+                                    <Undo2 size={12} /> Estornar
+                                  </button>
+                                )
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -861,6 +983,27 @@ export default function FichaClientePage() {
           customer={{ id: customer.id, name: customer.name, phone: customer.phone }}
           openOrders={openOrdersForCharge}
           onClose={() => setShowGerarCobranca(false)}
+        />
+      )}
+
+      {showReceber && customer && companyId && (
+        <ReceberClienteModal
+          customer={{ id: customer.id, name: customer.name, phone: customer.phone }}
+          companyId={companyId}
+          supabase={supabase}
+          onClose={() => setShowReceber(false)}
+        />
+      )}
+
+      {showUsarCredito && customer && companyId && (
+        <UsarCreditoModal
+          customerId={customer.id}
+          customerName={customer.name}
+          companyId={companyId}
+          creditBalance={creditBalance ?? 0}
+          totalAberto={totalAReceber}
+          supabase={supabase}
+          onClose={() => setShowUsarCredito(false)}
         />
       )}
     </div>
