@@ -26,6 +26,7 @@ import { FinanceToolbar } from '@/components/finance/FinanceToolbar'
 import type { FinanceFilterOption, FinanceFilterGroup } from '@/components/finance/FinanceFilterSelect'
 import { buildScheduleForecast } from '@/lib/orders/scheduleForecast'
 import { ContasAReceberPanel } from '@/components/finance/ContasAReceberPanel'
+import { ReceberClienteModal } from '@/components/finance/ReceberClienteModal'
 
 /* ─── Types ─── */
 interface Transaction {
@@ -257,6 +258,8 @@ export default function FinanceiroPage() {
   const [selectedSupplier,  setSelectedSupplier]  = useState<Supplier | null>(null)
 
   /* ── "+ Novo fornecedor" (cadastro rápido) ── */
+  const [showReceberCliente, setShowReceberCliente] = useState(false)
+
   const [showNewSupplierModal, setShowNewSupplierModal] = useState(false)
   const [nsName,     setNsName]     = useState('')
   const [nsDocument, setNsDocument] = useState('')
@@ -915,6 +918,15 @@ export default function FinanceiroPage() {
         </div>
 
         {/* ── CONTAS A RECEBER (pedidos com recebimento futuro/pendente) ── */}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowReceberCliente(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-primary text-white hover:bg-primary/90"
+          >
+            <HandCoins size={13} /> Registrar recebimento
+          </button>
+        </div>
         <ContasAReceberPanel companyId={companyId} supabase={supabase} />
 
         {/* ── POR CENTRO DE CUSTO ── */}
@@ -1830,6 +1842,14 @@ export default function FinanceiroPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {showReceberCliente && companyId && (
+        <ReceberClienteModal
+          companyId={companyId}
+          supabase={supabase}
+          onClose={() => setShowReceberCliente(false)}
+        />
       )}
     </div>
   )
