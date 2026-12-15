@@ -20,6 +20,7 @@ import { SampleFileManager } from '@/components/catalog/SampleFileManager'
 import { CheckoutLinkManager } from '@/components/catalog/CheckoutLinkManager'
 import { VariationsEditor, type VariationsEditorHandle } from '@/components/catalog/VariationsEditor'
 import { ImportCatalogModal } from '@/components/catalog/ImportCatalogModal'
+import { ImportProductsCsvModal } from '@/components/catalog/ImportProductsCsvModal'
 import { isCatalogImportAdmin } from '@/lib/catalog/importAccess'
 import { calculateAreaM2, formatAreaM2, formatDimDisplay, getDimBlock } from '@/lib/utils/dimensions'
 import { useForm } from 'react-hook-form'
@@ -230,6 +231,10 @@ export default function ProdutosPage() {
   })
   const canImportCatalog = isCatalogImportAdmin(userEmail)
   const [showImportModal, setShowImportModal] = useState(false)
+  // "Importar produtos" (CSV com nome/preço/descrição): diferente de "Importar
+  // Catálogo" (PDF) acima, não é exclusivo desta conta — qualquer empresa pode
+  // cadastrar produtos em massa, só cria produtos novos, nunca atualiza.
+  const [showImportCsvModal, setShowImportCsvModal] = useState(false)
 
   // Catálogo Online: Basic e Essencial, não Pro (ver lib/catalog/betaAccess.ts
   // e a decisão comercial do projeto Precy Essencial) — trial ativo libera
@@ -717,6 +722,10 @@ export default function ProdutosPage() {
                 <Upload size={16} /> Importar Catálogo
               </button>
             )}
+            <button onClick={() => setShowImportCsvModal(true)}
+              className="btn-secondary flex items-center gap-2 flex-1 sm:flex-initial justify-center">
+              <Upload size={16} /> Importar produtos
+            </button>
             <button onClick={() => { reset(); setEditingId(null); resetPriceAdj(); setShowForm(true) }}
               className="btn-primary flex items-center gap-2 flex-1 sm:flex-initial justify-center">
               <Plus size={16} /> Novo Produto
@@ -1783,6 +1792,10 @@ export default function ProdutosPage() {
 
       {showImportModal && companyId && (
         <ImportCatalogModal companyId={companyId} onClose={() => setShowImportModal(false)} />
+      )}
+
+      {showImportCsvModal && companyId && (
+        <ImportProductsCsvModal companyId={companyId} onClose={() => setShowImportCsvModal(false)} />
       )}
     </div>
   )
