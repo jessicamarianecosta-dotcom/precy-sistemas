@@ -21,16 +21,17 @@ interface FalhaImportacao {
 
 /**
  * POST /api/produtos/importar-csv
- * Body: { items: { linha, nome, preco, descricao }[] }
+ * Body: { items: { linha, nome, preco, descricao }[], publicarCatalogo?: boolean }
  *
  * Cria um produto por item, na MESMA tabela `products` usada pela tela
  * Produtos (app/(dashboard)/produtos/page.tsx) — mesmos campos, mesmo
  * padrão de um produto recém-criado manualmente (só company_id, name,
- * description e final_price são definidos aqui; o resto fica nos defaults
- * da própria coluna no banco: category='geral', unit='un',
- * production_time_hours=1, material_cost=0, markup_percentage=100,
- * is_active=true, is_published_catalog=false — iguais aos de um produto
- * criado na mão em "Novo Produto").
+ * description, final_price e is_published_catalog são definidos aqui; o
+ * resto fica nos defaults da própria coluna no banco: category='geral',
+ * unit='un', production_time_hours=1, material_cost=0,
+ * markup_percentage=100, is_active=true — iguais aos de um produto criado
+ * na mão em "Novo Produto"). is_published_catalog vem de `publicarCatalogo`
+ * (false por padrão, igual ao comportamento anterior).
  *
  * NUNCA atualiza produto existente — cada item desta importação só pode
  * resultar em criação ou falha, nunca em update. Linhas são inseridas uma a
@@ -54,6 +55,11 @@ export async function POST(request: Request) {
   if (items.length > MAX_ITEMS) {
     return NextResponse.json({ error: `Máximo de ${MAX_ITEMS} produtos por importação.` }, { status: 413 })
   }
+
+  if (body?.publicarCatalogo !== undefined && typeof body.publicarCatalogo !== 'boolean') {
+    return NextResponse.json({ error: 'publicarCatalogo deve ser true ou false.' }, { status: 400 })
+  }
+  const publicarCatalogo: boolean = body?.publicarCatalogo === true
 
   const db = supabaseAdmin as any
   const falhas: FalhaImportacao[] = []
@@ -84,6 +90,7 @@ export async function POST(request: Request) {
         name: nome,
         description: descricao,
         final_price: preco,
+        is_published_catalog: publicarCatalogo,
       })
 
     if (error) {

@@ -33,6 +33,7 @@ export function ImportProductsCsvModal({ onClose }: Props) {
   const [rows, setRows] = useState<ParsedCsvRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [summary, setSummary] = useState<{ criados: number; falhas: Falha[] } | null>(null)
+  const [publicarCatalogo, setPublicarCatalogo] = useState(false)
 
   async function handleFile(file: File) {
     setError(null)
@@ -65,7 +66,7 @@ export function ImportProductsCsvModal({ onClose }: Props) {
       const res = await fetch('/api/produtos/importar-csv', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: payload }),
+        body: JSON.stringify({ items: payload, publicarCatalogo }),
       })
       const body = await res.json()
       if (!res.ok) throw new Error(body?.error || 'Falha ao importar')
@@ -150,6 +151,21 @@ export function ImportProductsCsvModal({ onClose }: Props) {
                   </div>
                 ))}
               </div>
+
+              <label className="flex items-start gap-2 rounded-xl border border-border dark:border-border-dark p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={publicarCatalogo}
+                  onChange={e => setPublicarCatalogo(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span className="text-sm text-text-primary dark:text-stone-100">
+                  Publicar no catálogo
+                  <span className="block text-xs text-text-muted font-normal mt-0.5">
+                    Se marcado, os produtos criados já aparecem na loja/catálogo público. Se desmarcado, ficam ocultos até você publicar manualmente.
+                  </span>
+                </span>
+              </label>
             </div>
           )}
 
