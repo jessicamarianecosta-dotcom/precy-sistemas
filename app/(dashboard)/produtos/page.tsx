@@ -715,19 +715,19 @@ export default function ProdutosPage() {
             <input type="text" placeholder="Buscar produtos..." className="input pl-9"
               value={search} onChange={e => setSearch(e.target.value)} />
           </div>
-          <div className="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-shrink-0 w-full sm:w-auto">
             {canImportCatalog && (
               <button onClick={() => setShowImportModal(true)}
-                className="btn-secondary flex items-center gap-2 flex-1 sm:flex-initial justify-center">
+                className="btn-secondary flex items-center gap-2 w-full sm:w-auto sm:flex-initial justify-center">
                 <Upload size={16} /> Importar Catálogo
               </button>
             )}
             <button onClick={() => setShowImportCsvModal(true)}
-              className="btn-secondary flex items-center gap-2 flex-1 sm:flex-initial justify-center">
+              className="btn-secondary flex items-center gap-2 w-full sm:w-auto sm:flex-initial justify-center">
               <Upload size={16} /> Importar produtos
             </button>
             <button onClick={() => { reset(); setEditingId(null); resetPriceAdj(); setShowForm(true) }}
-              className="btn-primary flex items-center gap-2 flex-1 sm:flex-initial justify-center">
+              className="btn-primary flex items-center gap-2 w-full sm:w-auto sm:flex-initial justify-center">
               <Plus size={16} /> Novo Produto
             </button>
           </div>
