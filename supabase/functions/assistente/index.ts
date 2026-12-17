@@ -963,6 +963,8 @@ Deno.serve(async (req: Request) => {
   if (acao === "perguntar_bolha") return await handlePerguntarBolha(body, sessao.token!, sessao.userId ?? null);
   if (acao === "criar_pedido_bolha") return await handleCriarPedidoBolha(body, sessao.token!);
   if (acao === "financeiro_bolha") return await handleFinanceiroBolha(body, sessao.token!, sessao.userId ?? null);
+
+  if (acao === "orcamento_bolha") return await handleOrcamentoBolha(body, sessao.token!);
   if (acao === "listar_comandos_bolha") return await handleListarComandosBolha();
   if (acao === "listar_precos_especiais") return await handleListarPrecosEspeciais(body);
   if (acao === "salvar_preco_especial") return await handleSalvarPrecoEspecialPainel(body);
@@ -1520,7 +1522,7 @@ async function handleComandoBolha(body: any) {
 // Grava um comando da bolha já respondido (pergunta ou pedido) no histórico.
 async function registrarComandoBolha(opcoes: {
   texto: string;
-  tipo: "pergunta" | "pedido";
+  tipo: "pergunta" | "pedido" | "orcamento";
   resposta: string;
   pedidoId?: string | null;
   numeroPedido?: string | null;
@@ -1713,6 +1715,13 @@ async function handlePerguntarBolha(body: any, token: string, userId: string | n
   // e nunca chega a consultar o Precy+ de verdade.
   if (await pareceComandoFinanceiro(texto)) {
     return await handleFinanceiroBolha(body, token, userId);
+  }
+
+  // Orçamento (criar ou aprovar/virar pedido) — mesma lógica: detecta ANTES
+  // do fluxo normal de pergunta, porque é esse o único caminho que o app
+  // de verdade chama pra comando ditado/digitado.
+  if (pareceComandoOrcamento(texto)) {
+    return await handleOrcamentoBolha(body, token);
   }
 
   if (!GROQ_API_KEY) {
@@ -2482,6 +2491,393 @@ async function criarPedidoNoPrecy(opcoes: {
   const resposta = `Pedido criado ✓ nº ${numeroPedido} — ${clienteNome} — ${resumoItens} — ${formatarReais(subtotal)}${pagamento ? ` — ${pagamento}` : ""}`;
 
   await registrarComandoBolha({ texto, tipo: "pedido", resposta, pedidoId, numeroPedido });
+
+  return jsonResponse({ ok: true, resposta, pedido_id: pedidoId, numero_pedido: numeroPedido });
+}
+
+// ===== Orçamentos da bolha (Prioridade 2) =====
+// Cria orçamento de verdade no módulo Orçamentos do Precy+ (budgets/budget_items)
+// e converte orçamento aprovado em pedido, sem redigitar. Reaproveita a mesma
+// extração (extrairPedidoDoTexto) e o mesmo pipeline de resolução de item
+// (por metro / catálogo Precy / base da assistente / avulso) do pedido, mas
+// como função separada — pra não arriscar quebrar o caminho de pedido, que já
+// está provado em produção. Entrega link público real pra abrir/compartilhar
+// no celular (não existe PDF de pedido reaproveitável: só o de orçamento).
+const ORCAMENTO_PALAVRAS_REGEX = /\borcamento\b|\borcar\b|\borcamentos\b/;
+const ORCAMENTO_CONVERSAO_REGEX = /\baprovad|\baprova\b|\bconverte|\bconverter\b|vira pedido|virou pedido/;
+
+function pareceComandoOrcamento(texto: string): boolean {
+  return ORCAMENTO_PALAVRAS_REGEX.test(normalizar(texto));
+}
+
+async function handleOrcamentoBolha(body: any, token: string) {
+  const texto: string = typeof body?.texto === "string" ? body.texto.trim() : "";
+  if (!texto) {
+    return jsonResponse({ erro: "Texto do orçamento é obrigatório." }, 400);
+  }
+
+  if (ORCAMENTO_CONVERSAO_REGEX.test(normalizar(texto))) {
+    return await converterOrcamentoEmPedido(texto, token);
+  }
+  return await criarOrcamentoBolha(texto, token);
+}
+
+async function criarOrcamentoBolha(texto: string, token: string) {
+  const contextoRecente = await buscarContextoRecenteBolha();
+  const { pedido, erro: erroExtracao } = await extrairPedidoDoTexto(texto, contextoRecente);
+  if (!pedido) {
+    return jsonResponse({ erro: erroExtracao || "Não consegui interpretar o orçamento." });
+  }
+
+  if (!pedido.cliente_nome) {
+    const pergunta = "Pra quem é esse orçamento? Me diga o nome do cliente.";
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+    return jsonResponse({ ok: true, resposta: pergunta });
+  }
+
+  const itensValidos = pedido.itens.filter((i) => i.produto_nome);
+  if (itensValidos.length === 0) {
+    const pergunta = "Qual produto é esse orçamento? Não identifiquei nenhum item.";
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+    return jsonResponse({ ok: true, resposta: pergunta });
+  }
+
+  const itemSemQuantidade = itensValidos.find((i) => !i.quantidade);
+  if (itemSemQuantidade) {
+    const pergunta = `Quantos "${itemSemQuantidade.produto_nome}" nesse orçamento?`;
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+    return jsonResponse({ ok: true, resposta: pergunta });
+  }
+
+  const { produtos: produtosAtivos } = await buscarProdutosAtivos();
+  const itensParaCriar: ItemParaCriar[] = [];
+
+  for (const item of itensValidos) {
+    const quantidade = item.quantidade as number;
+    const termoBusca = `${item.produto_nome} ${item.variacao ?? ""}`.trim();
+    const valorFaladoPrevalece = pedido.valor_total_falado != null && itensValidos.length === 1;
+
+    const produtoMetroDoItem = buscarProdutoPorMetro(termoBusca, produtosAtivos);
+    if (produtoMetroDoItem && produtoMetroDoItem.id) {
+      const medida = extrairMedidaQuantidade(texto);
+      if (!medida) {
+        const pergunta = `Qual a medida (largura x altura) de "${produtoMetroDoItem.nome}" pra esse orçamento? Esse material é cobrado por metro quadrado.`;
+        await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+        return jsonResponse({ ok: true, resposta: pergunta });
+      }
+
+      const { precoM2, especial } = await obterPrecoM2Efetivo(produtoMetroDoItem, pedido.cliente_nome);
+      if (precoM2 == null) {
+        const pergunta = `"${produtoMetroDoItem.nome}" não tem preço de m² cadastrado. Qual valor eu uso?`;
+        await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+        return jsonResponse({ ok: true, resposta: pergunta });
+      }
+
+      const calculo = calcularPrecoPorMetro({
+        larguraM: medida.larguraM,
+        alturaM: medida.alturaM,
+        quantidade: quantidade || medida.quantidade,
+        precoM2,
+        minimoValor: produtoMetroDoItem.minimo_valor != null ? Number(produtoMetroDoItem.minimo_valor) : null,
+      });
+
+      itensParaCriar.push({
+        name: produtoMetroDoItem.nome,
+        quantity: quantidade || medida.quantidade,
+        unit_price: Math.round((calculo.valorFinal / (quantidade || medida.quantidade)) * 100) / 100,
+        subtotal: calculo.valorFinal,
+        description: `Medida ${medida.larguraM}m × ${medida.alturaM}m — área ${calculo.area} m²${especial ? " — preço especial da cliente" : ""}`,
+      });
+      continue;
+    }
+
+    const resultadoPrecy = await buscarProdutoPrecyPorNome(token, termoBusca);
+    if (resultadoPrecy.tipo === "ambiguo") {
+      const lista = resultadoPrecy.candidatos.map((n) => `"${n}"`).join(", ");
+      const pergunta = `Encontrei mais de um produto cadastrado parecido com "${item.produto_nome}": ${lista}. Qual deles é?`;
+      await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+      return jsonResponse({ ok: true, resposta: pergunta });
+    }
+
+    const produtoPrecy = resultadoPrecy.tipo === "achado" ? resultadoPrecy.produto : null;
+    if (produtoPrecy) {
+      const descricaoVariacao = item.variacao ? `Variação: ${item.variacao}` : null;
+
+      if (valorFaladoPrevalece) {
+        const valorFalado = pedido.valor_total_falado as number;
+        itensParaCriar.push({
+          name: produtoPrecy.name,
+          quantity: quantidade,
+          unit_price: Math.round((valorFalado / quantidade) * 100) / 100,
+          subtotal: valorFalado,
+          product_id: produtoPrecy.id,
+          description: descricaoVariacao,
+        });
+        continue;
+      }
+
+      const precoBase =
+        produtoPrecy.final_price && produtoPrecy.final_price > 0
+          ? produtoPrecy.final_price
+          : produtoPrecy.selling_price && produtoPrecy.selling_price > 0
+          ? produtoPrecy.selling_price
+          : null;
+
+      if (precoBase == null) {
+        const pergunta = `"${produtoPrecy.name}" está cadastrado no Precy mas sem preço base definido. Qual valor eu uso nesse orçamento?`;
+        await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+        return jsonResponse({ ok: true, resposta: pergunta });
+      }
+
+      itensParaCriar.push({
+        name: produtoPrecy.name,
+        quantity: quantidade,
+        unit_price: precoBase,
+        subtotal: Math.round(precoBase * quantidade * 100) / 100,
+        product_id: produtoPrecy.id,
+        description: descricaoVariacao,
+      });
+      continue;
+    }
+
+    if (!valorFaladoPrevalece) {
+      const [produtoAssistente] = selecionarPorPalavras(termoBusca, produtosAtivos, 1);
+      if (produtoAssistente) {
+        const niveis = extrairNiveisPreco(produtoAssistente);
+        if (niveis.length > 0) {
+          const nivel = buscarNivelExato(niveis, quantidade);
+          if (!nivel) {
+            const pergunta = `"${produtoAssistente.nome}" não tem preço cadastrado pra ${quantidade} un. As quantidades cadastradas são: ${formatarNiveisPreco(niveis)}. Qual delas é, ou qual o valor certo pra essa quantidade?`;
+            await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+            return jsonResponse({ ok: true, resposta: pergunta });
+          }
+          itensParaCriar.push({
+            name: produtoAssistente.nome,
+            quantity: quantidade,
+            unit_price: Math.round((nivel.valorTotal / quantidade) * 100) / 100,
+            subtotal: nivel.valorTotal,
+          });
+          continue;
+        }
+
+        const precoUnitario = extrairPrecoUnitario(produtoAssistente.preco);
+        if (precoUnitario == null) {
+          const pergunta = `"${produtoAssistente.nome}" não tem um preço fixo cadastrado (${produtoAssistente.preco ?? "sem preço"}). Qual valor eu uso nesse orçamento?`;
+          await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+          return jsonResponse({ ok: true, resposta: pergunta });
+        }
+        itensParaCriar.push({
+          name: produtoAssistente.nome,
+          quantity: quantidade,
+          unit_price: precoUnitario,
+          subtotal: Math.round(precoUnitario * quantidade * 100) / 100,
+        });
+        continue;
+      }
+
+      const pergunta = `Não encontrei "${item.produto_nome}" cadastrado (nem no Precy nem na base da assistente). Qual é o produto certo (ou o valor dele, se for mesmo um item avulso)?`;
+      await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+      return jsonResponse({ ok: true, resposta: pergunta });
+    }
+
+    const valorFalado = pedido.valor_total_falado as number;
+    const nomeLimpo = capitalizarFrase(item.produto_nome as string) + (item.variacao ? ` (${item.variacao})` : "");
+    itensParaCriar.push({
+      name: nomeLimpo,
+      quantity: quantidade,
+      unit_price: Math.round((valorFalado / quantidade) * 100) / 100,
+      subtotal: valorFalado,
+      avulso: true,
+    });
+  }
+
+  const { id: clienteId, erro: erroCliente } = await buscarOuCriarClientePrecy(token, pedido.cliente_nome);
+  if (!clienteId) {
+    return jsonResponse({ erro: erroCliente || "Erro ao localizar/cadastrar cliente no Precy+." }, 500);
+  }
+
+  const subtotal = Math.round(itensParaCriar.reduce((soma, i) => soma + i.subtotal, 0) * 100) / 100;
+  const notasPartes = ["Orçamento criado pela Lumi (Precy Assistente) via bolha"];
+  if (pedido.prazo_ou_obs) notasPartes.push(pedido.prazo_ou_obs);
+
+  const criacaoOrcamento = await chamarRestPrecy("budgets", "?select=id,budget_number,public_token", token, {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      company_id: PRECY_COMPANY_ID,
+      customer_id: clienteId,
+      budget_number: "",
+      status: "draft",
+      payment_status: "pending",
+      subtotal,
+      total: subtotal,
+      notes: notasPartes.join(" · "),
+    }),
+  });
+
+  if (!criacaoOrcamento.ok) {
+    return jsonResponse({ erro: `Erro ao criar orçamento no Precy+: ${criacaoOrcamento.erro}` }, 500);
+  }
+
+  const orcamentoCriado = Array.isArray(criacaoOrcamento.dados) ? criacaoOrcamento.dados[0] : criacaoOrcamento.dados;
+  const orcamentoId = orcamentoCriado?.id;
+  if (!orcamentoId || !orcamentoCriado?.public_token) {
+    return jsonResponse({ erro: "Orçamento criado, mas o Precy+ não devolveu o id/link." }, 500);
+  }
+
+  const criacaoItens = await chamarRestPrecy("budget_items", "", token, {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify(
+      itensParaCriar.map((i) => ({
+        budget_id: orcamentoId,
+        name: i.name,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        subtotal: i.subtotal,
+        product_id: i.product_id ?? null,
+        description: i.description ?? null,
+      }))
+    ),
+  });
+
+  if (!criacaoItens.ok) {
+    return jsonResponse({ erro: `Orçamento criado (id ${orcamentoId}), mas falhou ao registrar os itens: ${criacaoItens.erro}` }, 500);
+  }
+
+  const numeroOrcamento: string = orcamentoCriado?.budget_number || `#${String(orcamentoId).slice(0, 8)}`;
+  const link = `https://www.precyplus.com.br/loja/orcamento/${orcamentoCriado.public_token}`;
+  const resumoItens = itensParaCriar
+    .map((i) => `${i.quantity} ${i.name}${i.avulso ? " (produto não cadastrado — item avulso)" : ""}`)
+    .join(" + ");
+  const resposta = `Orçamento criado ✓ nº ${numeroOrcamento} — ${pedido.cliente_nome} — ${resumoItens} — ${formatarReais(subtotal)}. Link pra abrir/compartilhar no celular: ${link}`;
+
+  await registrarComandoBolha({ texto, tipo: "orcamento", resposta, pedidoId: orcamentoId, numeroPedido: numeroOrcamento });
+
+  return jsonResponse({ ok: true, resposta, orcamento_id: orcamentoId, numero_orcamento: numeroOrcamento, link });
+}
+
+async function converterOrcamentoEmPedido(texto: string, token: string) {
+  const contextoRecente = await buscarContextoRecenteBolha();
+  const { pedido } = await extrairPedidoDoTexto(texto, contextoRecente);
+  if (!pedido || !pedido.cliente_nome) {
+    const pergunta = "De qual cliente é o orçamento que foi aprovado?";
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta: pergunta });
+    return jsonResponse({ ok: true, resposta: pergunta });
+  }
+
+  const clienteBusca = await chamarRestPrecy(
+    "customers",
+    `?company_id=eq.${PRECY_COMPANY_ID}&name=ilike.*${encodeURIComponent(pedido.cliente_nome)}*&select=id,name&limit=6`,
+    token
+  );
+  if (!clienteBusca.ok || !Array.isArray(clienteBusca.dados) || clienteBusca.dados.length === 0) {
+    const resposta = `Não encontrei a cliente "${pedido.cliente_nome}" cadastrada.`;
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta });
+    return jsonResponse({ ok: true, resposta });
+  }
+  if (clienteBusca.dados.length > 1) {
+    const resposta = `Encontrei mais de uma cliente com esse nome: ${clienteBusca.dados.map((c: any) => c.name).join(", ")}. Qual delas?`;
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta });
+    return jsonResponse({ ok: true, resposta });
+  }
+  const cliente = clienteBusca.dados[0];
+
+  const orcamentosBusca = await chamarRestPrecy(
+    "budgets",
+    `?company_id=eq.${PRECY_COMPANY_ID}&customer_id=eq.${cliente.id}&status=neq.converted&status=neq.rejected&select=id,budget_number,total,status&order=created_at.desc&limit=5`,
+    token
+  );
+  if (!orcamentosBusca.ok || !Array.isArray(orcamentosBusca.dados) || orcamentosBusca.dados.length === 0) {
+    const resposta = `${cliente.name} não tem orçamento em aberto pra converter.`;
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta });
+    return jsonResponse({ ok: true, resposta });
+  }
+  if (orcamentosBusca.dados.length > 1) {
+    const lista = orcamentosBusca.dados.map((o: any) => `${o.budget_number} (${formatarReais(Number(o.total))})`).join(", ");
+    const resposta = `${cliente.name} tem mais de um orçamento em aberto: ${lista}. Qual deles?`;
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta });
+    return jsonResponse({ ok: true, resposta });
+  }
+  const orcamento = orcamentosBusca.dados[0];
+
+  const itensBusca = await chamarRestPrecy(
+    "budget_items",
+    `?budget_id=eq.${orcamento.id}&select=name,quantity,unit_price,subtotal,product_id,description,width,height,area,measurement_unit`,
+    token
+  );
+  if (!itensBusca.ok || !Array.isArray(itensBusca.dados) || itensBusca.dados.length === 0) {
+    return jsonResponse({ erro: `Erro ao buscar itens do orçamento: ${itensBusca.erro || "nenhum item encontrado"}` }, 500);
+  }
+
+  const subtotal = Math.round((itensBusca.dados as any[]).reduce((soma, i) => soma + Number(i.subtotal ?? 0), 0) * 100) / 100;
+
+  const criacaoPedido = await chamarRestPrecy("orders", "?select=id,order_number", token, {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      company_id: PRECY_COMPANY_ID,
+      customer_id: cliente.id,
+      order_number: "",
+      status: "pending",
+      payment_status: "pending",
+      subtotal,
+      total: subtotal,
+      service_name: itensBusca.dados[0].name,
+      notes: `Pedido gerado a partir do orçamento ${orcamento.budget_number} (aprovado via bolha)`,
+      order_date: new Date().toISOString().slice(0, 10),
+      source: "manual",
+      art_status: "nao_enviada",
+    }),
+  });
+
+  if (!criacaoPedido.ok) {
+    return jsonResponse({ erro: `Erro ao criar pedido a partir do orçamento: ${criacaoPedido.erro}` }, 500);
+  }
+
+  const pedidoCriado = Array.isArray(criacaoPedido.dados) ? criacaoPedido.dados[0] : criacaoPedido.dados;
+  const pedidoId = pedidoCriado?.id;
+  if (!pedidoId) {
+    return jsonResponse({ erro: "Pedido criado, mas o Precy+ não devolveu o id." }, 500);
+  }
+
+  const criacaoItens = await chamarRestPrecy("order_items", "", token, {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify(
+      (itensBusca.dados as any[]).map((i) => ({
+        order_id: pedidoId,
+        name: i.name,
+        quantity: i.quantity,
+        unit_price: i.unit_price,
+        subtotal: i.subtotal,
+        product_id: i.product_id ?? null,
+        description: i.description ?? null,
+        width: i.width ?? null,
+        height: i.height ?? null,
+        area: i.area ?? null,
+        measurement_unit: i.measurement_unit ?? null,
+      }))
+    ),
+  });
+
+  if (!criacaoItens.ok) {
+    return jsonResponse({ erro: `Pedido criado (id ${pedidoId}), mas falhou ao copiar os itens do orçamento: ${criacaoItens.erro}` }, 500);
+  }
+
+  const atualizacaoOrcamento = await chamarRestPrecy("budgets", `?id=eq.${orcamento.id}`, token, {
+    method: "PATCH",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ status: "converted", converted_to_order_id: pedidoId, approved_at: new Date().toISOString() }),
+  });
+  if (!atualizacaoOrcamento.ok) {
+    console.error("Pedido criado a partir do orçamento, mas falhou ao marcar orçamento como convertido:", atualizacaoOrcamento.erro);
+  }
+
+  const numeroPedido: string = pedidoCriado?.order_number || `#${String(pedidoId).slice(0, 8)}`;
+  const resposta = `Orçamento ${orcamento.budget_number} aprovado e virou pedido ✓ nº ${numeroPedido} — ${cliente.name} — ${formatarReais(subtotal)}.`;
+
+  await registrarComandoBolha({ texto, tipo: "orcamento", resposta, pedidoId, numeroPedido });
 
   return jsonResponse({ ok: true, resposta, pedido_id: pedidoId, numero_pedido: numeroPedido });
 }
