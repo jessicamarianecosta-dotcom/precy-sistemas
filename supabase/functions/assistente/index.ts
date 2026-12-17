@@ -2613,20 +2613,38 @@ type PedidoAberto = {
 // saldo de verdade) — alguns pedidos no Precy têm payment_status="paid" com
 // remaining_amount > 0 (dado inconsistente de edição manual/antiga), então
 // nunca confia só no payment_status pra não esconder dívida real.
+// O campo remaining_amount gravado na tabela orders NÃO é confiável (achado
+// em produção: pedidos com remaining_amount desatualizado nos dois sentidos
+// — uns mostrando saldo que já foi pago, outros mostrando zero quando na
+// verdade nada foi pago). Por isso o saldo real de cada pedido é sempre
+// calculado AO VIVO aqui (total - soma de payment_history), igual o painel
+// faz — nunca lido direto da coluna.
 async function buscarPedidosAbertosCliente(token: string, clienteId: string): Promise<PedidoAberto[]> {
-  const r = await chamarRestPrecy(
+  const pedidosBusca = await chamarRestPrecy(
     "orders",
-    `?company_id=eq.${PRECY_COMPANY_ID}&customer_id=eq.${clienteId}&status=neq.cancelled&or=(payment_status.neq.paid,remaining_amount.gt.0)&select=id,order_number,service_name,total,remaining_amount,order_date,created_at&order=order_date.asc.nullslast,created_at.asc`,
+    `?company_id=eq.${PRECY_COMPANY_ID}&customer_id=eq.${clienteId}&status=neq.cancelled&select=id,order_number,service_name,total,order_date,created_at&order=order_date.asc.nullslast,created_at.asc`,
     token
   );
-  if (!r.ok || !Array.isArray(r.dados)) return [];
-  return r.dados.map((o: any) => ({
-    id: o.id,
-    order_number: o.order_number ?? null,
-    service_name: o.service_name ?? null,
-    total: Number(o.total ?? 0),
-    remaining_amount: o.remaining_amount != null ? Number(o.remaining_amount) : Number(o.total ?? 0),
-  }));
+  if (!pedidosBusca.ok || !Array.isArray(pedidosBusca.dados) || pedidosBusca.dados.length === 0) return [];
+  const pedidos = pedidosBusca.dados as any[];
+
+  const filtroIds = pedidos.map((p) => `"${p.id}"`).join(",");
+  const pagosBusca = await chamarRestPrecy("payment_history", `?order_id=in.(${filtroIds})&select=order_id,amount`, token);
+  const pagoPorPedido: Record<string, number> = {};
+  if (pagosBusca.ok && Array.isArray(pagosBusca.dados)) {
+    for (const p of pagosBusca.dados as any[]) {
+      pagoPorPedido[p.order_id] = (pagoPorPedido[p.order_id] || 0) + Number(p.amount ?? 0);
+    }
+  }
+
+  return pedidos
+    .map((o) => {
+      const total = Number(o.total ?? 0);
+      const pago = pagoPorPedido[o.id] || 0;
+      const remaining_amount = Math.max(0, Math.round((total - pago) * 100) / 100);
+      return { id: o.id, order_number: o.order_number ?? null, service_name: o.service_name ?? null, total, remaining_amount };
+    })
+    .filter((p) => p.remaining_amount > 0.009);
 }
 
 // Recalcula e grava remaining_amount/payment_status do pedido depois de um
@@ -3029,25 +3047,45 @@ async function responderConsultaDivida(texto: string, comando: ComandoFinanceiro
 }
 
 async function responderConsultaQuemDeve(texto: string, token: string) {
-  const r = await chamarRestPrecy(
+  // Mesmo princípio de buscarPedidosAbertosCliente: calcula o saldo ao vivo
+  // (total - soma de payment_history) em vez de confiar em remaining_amount/
+  // payment_status gravados, que já se mostraram dessincronizados em produção.
+  const pedidosBusca = await chamarRestPrecy(
     "orders",
-    `?company_id=eq.${PRECY_COMPANY_ID}&status=neq.cancelled&payment_status=neq.paid&select=remaining_amount,order_number,customers(name)&order=remaining_amount.desc&limit=30`,
+    `?company_id=eq.${PRECY_COMPANY_ID}&status=neq.cancelled&select=id,total,customers(name)&limit=500`,
     token
   );
-  if (!r.ok || !Array.isArray(r.dados) || r.dados.length === 0) {
+  if (!pedidosBusca.ok || !Array.isArray(pedidosBusca.dados) || pedidosBusca.dados.length === 0) {
     const resposta = "Ninguém está devendo no momento.";
     await registrarComandoBolha({ texto, tipo: "pergunta", resposta });
     return jsonResponse({ ok: true, resposta });
   }
-  const porCliente: Record<string, number> = {};
-  for (const o of r.dados as any[]) {
-    const nome = o.customers?.name || "Cliente sem nome";
-    porCliente[nome] = (porCliente[nome] || 0) + Number(o.remaining_amount ?? 0);
+  const pedidos = pedidosBusca.dados as any[];
+  const filtroIds = pedidos.map((p) => `"${p.id}"`).join(",");
+  const pagosBusca = await chamarRestPrecy("payment_history", `?order_id=in.(${filtroIds})&select=order_id,amount`, token);
+  const pagoPorPedido: Record<string, number> = {};
+  if (pagosBusca.ok && Array.isArray(pagosBusca.dados)) {
+    for (const p of pagosBusca.dados as any[]) {
+      pagoPorPedido[p.order_id] = (pagoPorPedido[p.order_id] || 0) + Number(p.amount ?? 0);
+    }
   }
+
+  const porCliente: Record<string, number> = {};
+  for (const o of pedidos) {
+    const total = Number(o.total ?? 0);
+    const pago = pagoPorPedido[o.id] || 0;
+    const saldo = Math.max(0, Math.round((total - pago) * 100) / 100);
+    if (saldo <= 0.009) continue;
+    const nome = o.customers?.name || "Cliente sem nome";
+    porCliente[nome] = (porCliente[nome] || 0) + saldo;
+  }
+
   const linhas = Object.entries(porCliente)
     .sort((a, b) => b[1] - a[1])
+    .slice(0, 30)
     .map(([nome, valor]) => `${nome}: ${formatarReais(valor)}`);
-  const resposta = `Quem está devendo: ${linhas.join(", ")}.`;
+
+  const resposta = linhas.length > 0 ? `Quem está devendo: ${linhas.join(", ")}.` : "Ninguém está devendo no momento.";
   await registrarComandoBolha({ texto, tipo: "pergunta", resposta });
   return jsonResponse({ ok: true, resposta });
 }
