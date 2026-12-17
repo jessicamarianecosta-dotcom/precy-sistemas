@@ -1,7 +1,9 @@
 'use client'
 
-import { AlertTriangle, CheckCircle2, RotateCw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Info, RotateCw } from 'lucide-react'
 import { useMontagemStore, useMontagemComparison } from '@/lib/montagem/store'
+import { suggestRollWidthReduction } from '@/lib/montagem/packing'
 import { formatArea, formatBobinaLengthCmM, formatBrNumber, formatMm, formatPercent } from '@/lib/montagem/units'
 import type { Rotation } from '@/lib/montagem/types'
 
@@ -13,7 +15,38 @@ export function ResultsSummary() {
   const art = useMontagemStore((s) => s.art)
   const rotation = useMontagemStore((s) => s.rotation)
   const setRotation = useMontagemStore((s) => s.setRotation)
+  const setAutoRotateNotice = useMontagemStore((s) => s.setAutoRotateNotice)
+  const applySuggestedArtSize = useMontagemStore((s) => s.applySuggestedArtSize)
+  const autoRotateNotice = useMontagemStore((s) => s.autoRotateNotice)
   const loading = useMontagemStore((s) => s.loading)
+
+  // Encaixe automático (modo bobina): se a arte não cabe na largura útil na
+  // rotação atual mas caberia girando, gira sozinha (sempre "à vista": avisa
+  // o que fez e atualiza o campo Rotação) em vez de só travar com erro. Só
+  // bobina — folha e peça única já têm sua própria sugestão manual de giro.
+  const rollDoesNotFitButRotatedDoes = mode === 'bobina' && comparison != null && !comparison.normal.fits && comparison.rotated.fits
+  useEffect(() => {
+    if (!rollDoesNotFitButRotatedDoes || loading) return
+    const next = ((rotation + 90) % 360) as Rotation
+    setRotation(next).then(() => setAutoRotateNotice(`Arte girada automaticamente para ${next}° para caber na bobina.`))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rollDoesNotFitButRotatedDoes, loading])
+
+  // Sugestão de redução (modo bobina): só quando nem girando a arte cabe —
+  // a rotação automática acima sempre tem prioridade sobre reduzir o tamanho.
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null)
+  const neitherOrientationFits = mode === 'bobina' && comparison != null && !comparison.normal.fits && !comparison.rotated.fits
+  const reduction = neitherOrientationFits && art && comparison
+    ? suggestRollWidthReduction(comparison.normal.usableWidthMm, art.widthMm, art.heightMm)
+    : null
+  const reductionKey = reduction ? `${reduction.widthMm.toFixed(2)}x${reduction.heightMm.toFixed(2)}` : null
+  const showReductionSuggestion = reduction != null && reductionKey !== dismissedKey
+
+  function applyReduction() {
+    if (!reduction) return
+    applySuggestedArtSize(reduction.widthMm, reduction.heightMm)
+    setDismissedKey(null)
+  }
 
   if (!comparison) {
     return (
@@ -30,7 +63,7 @@ export function ResultsSummary() {
   // totais lado a lado só confunde, porque nenhum dos dois é "a quantidade
   // pedida", e sim o total arredondado pra completar a última linha. No modo
   // "peça única" não há grade pra reaproveitar girando.
-  const showRotateSuggestion = mode !== 'unidade' && !isBobinaQtyMode && rotated.total > normal.total && rotated.fits
+  const showRotateSuggestion = mode !== 'unidade' && !isBobinaQtyMode && rotated.total > normal.total && rotated.fits && !rollDoesNotFitButRotatedDoes
 
   function rotateAndRecalculate() {
     const next = ((rotation + 90) % 360) as Rotation
@@ -51,7 +84,36 @@ export function ResultsSummary() {
         )}
       </div>
 
-      {!best.fits && best.reason && (
+      {mode === 'bobina' && autoRotateNotice && (
+        <p className="flex items-center gap-1.5 text-sm text-primary bg-primary-50 dark:bg-primary/10 rounded-lg px-3 py-2">
+          <Info size={14} className="flex-shrink-0" /> {autoRotateNotice}
+        </p>
+      )}
+
+      {!best.fits && showReductionSuggestion && reduction && (
+        <div className="space-y-2 rounded-lg border border-primary/40 bg-primary-50 dark:bg-primary/10 px-3 py-2.5">
+          <p className="text-sm text-text-primary dark:text-stone-100">
+            Não cabe nem girando. Reduzir para {formatMm(reduction.widthMm, 'cm')} × {formatMm(reduction.heightMm, 'cm')}?
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={applyReduction}
+              disabled={loading}
+              className="flex-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+            >
+              Aplicar redução
+            </button>
+            <button
+              onClick={() => reductionKey && setDismissedKey(reductionKey)}
+              className="text-xs font-medium text-text-secondary dark:text-stone-400 hover:text-text-primary dark:hover:text-stone-100"
+            >
+              Recusar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!best.fits && !showReductionSuggestion && best.reason && (
         <p className="text-sm text-error bg-error-light rounded-lg px-3 py-2">{best.reason}</p>
       )}
 

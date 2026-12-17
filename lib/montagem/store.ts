@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import { SHEET_PRESETS, packBobina, packFolha, singleItemResult } from './packing'
+import { SHEET_PRESETS, packBobina, packFolha, singleItemResult, suggestRollWidthReduction } from './packing'
 import { rotateArt } from './fileImport'
 import { trimBackground, upscaleImage, removeBackgroundColor } from './imageProcessing'
 import { addBorderToArt } from './addBorder'
@@ -96,6 +96,13 @@ interface MontagemState {
   zoom: number
   loading: boolean
   error: string | null
+  /**
+   * Aviso de que a rotação foi aplicada automaticamente (modo bobina, arte
+   * que não cabia na rotação atual) — para a UI mostrar o que aconteceu.
+   * `null` quando a rotação atual foi escolhida manualmente ou não houve
+   * ajuste automático. Limpo por qualquer mudança manual de rotação/arte.
+   */
+  autoRotateNotice: string | null
 
   past: Snapshot[]
   future: Snapshot[]
@@ -108,6 +115,8 @@ interface MontagemState {
   applyPreset: (preset: FolhaConfig['preset']) => void
   updateCropMarks: (patch: Partial<CropMarksConfig>) => void
   setRotation: (rotation: Rotation) => Promise<void>
+  setAutoRotateNotice: (notice: string | null) => void
+  applySuggestedArtSize: (widthMm: number, heightMm: number) => void
   trimArtBackground: () => Promise<void>
   setBackgroundRemovalEnabled: (enabled: boolean) => Promise<void>
   setBackgroundRemovalRemoveHoles: (removeHoles: boolean) => Promise<void>
@@ -192,6 +201,7 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
   zoom: 1,
   loading: false,
   error: null,
+  autoRotateNotice: null,
   past: [],
   future: [],
 
@@ -200,7 +210,7 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
     backgroundRemoval: defaultBackgroundRemoval(),
     border: defaultBorder(),
     upscale: defaultUpscale(),
-    cutContour: null, error: null,
+    cutContour: null, error: null, autoRotateNotice: null,
   }),
 
   clearArt: () => set({
@@ -208,12 +218,12 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
     backgroundRemoval: defaultBackgroundRemoval(),
     border: defaultBorder(),
     upscale: defaultUpscale(),
-    cutContour: null,
+    cutContour: null, autoRotateNotice: null,
   }),
 
   setMode: (mode) => {
     const snap = snapshotOf(get())
-    set((s) => ({ mode, past: [...s.past, snap], future: [] }))
+    set((s) => ({ mode, autoRotateNotice: null, past: [...s.past, snap], future: [] }))
   },
 
   updateBobina: (patch) => {
@@ -245,8 +255,21 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
 
   setRotation: async (rotation) => {
     const snap = snapshotOf(get())
-    set({ rotation, past: [...get().past, snap], future: [] })
+    set({ rotation, autoRotateNotice: null, past: [...get().past, snap], future: [] })
     await recomputeArt(get, set)
+  },
+
+  setAutoRotateNotice: (notice) => set({ autoRotateNotice: notice }),
+
+  applySuggestedArtSize: (widthMm, heightMm) => {
+    const snap = snapshotOf(get())
+    set((s) => ({
+      art: s.art ? { ...s.art, widthMm, heightMm } : s.art,
+      originalArt: s.originalArt ? { ...s.originalArt, widthMm, heightMm } : s.originalArt,
+      autoRotateNotice: null,
+      past: [...s.past, snap],
+      future: [],
+    }))
   },
 
   trimArtBackground: async () => {

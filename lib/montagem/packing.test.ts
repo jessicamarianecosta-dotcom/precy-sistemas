@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestRollPacking, bestSheetPacking, computeRollPacking, computeSheetPacking, fitCount, packBobina, packFolha, singleItemResult, spaceForCount, tightenRollLength, tightenRollWidth } from './packing'
+import { bestRollPacking, bestSheetPacking, computeRollPacking, computeSheetPacking, fitCount, packBobina, packFolha, singleItemResult, spaceForCount, suggestRollWidthReduction, tightenRollLength, tightenRollWidth } from './packing'
 import { computeTilePositions } from './layout'
 import type { BobinaConfig, FolhaConfig } from './types'
 
@@ -274,6 +274,43 @@ describe('bug real: exportação cortando a última coluna/linha na borda da pá
       expect(t.xMm + t.widthMm).toBeLessThanOrEqual(tightened.containerWidthMm + 1e-6)
       expect(t.yMm + t.heightMm).toBeLessThanOrEqual(tightened.containerHeightMm + 1e-6)
     }
+  })
+})
+
+describe('suggestRollWidthReduction', () => {
+  it('caso real: arte 30×15cm não cabe a 0°, mas cabe girando 90° — bestRollPacking já resolve sem precisar reduzir', () => {
+    const comparison = bestRollPacking({
+      rollWidthMm: 280, itemWidthMm: 300, itemHeightMm: 150,
+      margins: NO_MARGIN, spacing: { x: 0, y: 0 },
+      rollLengthMm: 1000, desiredQty: null,
+    })
+    expect(comparison.normal.fits).toBe(false)
+    expect(comparison.rotated.fits).toBe(true)
+    // Rotação resolve: não há necessidade de sugerir redução nesse caso.
+    expect(suggestRollWidthReduction(comparison.normal.usableWidthMm, 300, 150)).toBeNull()
+  })
+
+  it('nem girando cabe: sugere a maior redução proporcional que encaixa o lado menor', () => {
+    // Bobina de 10cm útil, arte 30x15cm: nem o lado menor (15cm) cabe.
+    const suggestion = suggestRollWidthReduction(100, 300, 150)
+    expect(suggestion).not.toBeNull()
+    // Escala = 100/150 (lado menor) = 2/3 → 300*2/3=200, 150*2/3=100
+    expect(suggestion!.widthMm).toBeCloseTo(200, 5)
+    expect(suggestion!.heightMm).toBeCloseTo(100, 5)
+    // Mantém a proporção original.
+    expect(suggestion!.widthMm / suggestion!.heightMm).toBeCloseTo(300 / 150, 5)
+    // O lado menor da sugestão cabe exatamente na largura útil.
+    expect(Math.min(suggestion!.widthMm, suggestion!.heightMm)).toBeCloseTo(100, 5)
+  })
+
+  it('retorna null quando a arte já cabe (em alguma rotação) — quem deve agir é a rotação, não a redução', () => {
+    expect(suggestRollWidthReduction(280, 300, 150)).toBeNull()
+    expect(suggestRollWidthReduction(280, 150, 300)).toBeNull()
+  })
+
+  it('retorna null quando não há área útil na bobina', () => {
+    expect(suggestRollWidthReduction(0, 300, 150)).toBeNull()
+    expect(suggestRollWidthReduction(-5, 300, 150)).toBeNull()
   })
 })
 

@@ -218,6 +218,21 @@ export function singleItemResult(widthMm: number, heightMm: number): PackingResu
   }
 }
 
+/**
+ * Quando a arte não cabe na largura útil da bobina em NENHUMA rotação (nem
+ * o lado menor dela cabe), calcula a maior redução proporcional (mantendo a
+ * proporção original width/height) que faz o lado menor caber exatamente na
+ * largura útil. Retorna `null` quando a arte já cabe em alguma rotação —
+ * nesse caso quem deve agir é a rotação automática, não a redução.
+ */
+export function suggestRollWidthReduction(usableWidthMm: number, itemWidthMm: number, itemHeightMm: number): { widthMm: number; heightMm: number } | null {
+  if (usableWidthMm <= 0 || itemWidthMm <= 0 || itemHeightMm <= 0) return null
+  const minSide = Math.min(itemWidthMm, itemHeightMm)
+  if (minSide <= usableWidthMm + EPS) return null
+  const scale = usableWidthMm / minSide
+  return { widthMm: itemWidthMm * scale, heightMm: itemHeightMm * scale }
+}
+
 export function bestRollPacking(input: Omit<RollPackingInput, 'rotate'>): PackingComparison {
   const normal = computeRollPacking({ ...input, rotate: false })
   const rotated = computeRollPacking({ ...input, rotate: true })
