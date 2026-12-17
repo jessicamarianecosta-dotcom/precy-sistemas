@@ -13,6 +13,8 @@ import { useMontagemStore } from '@/lib/montagem/store'
 import { fromMm, toMm, type Unit } from '@/lib/montagem/units'
 import type { Rotation } from '@/lib/montagem/types'
 import { NumberInput } from '@/components/ui/NumberInput'
+import { effectiveDpi, dpiLevel, DPI_LEVEL_LABEL, DPI_LEVEL_CLASSES } from '@/lib/montagem/dpi'
+import { EraserPanel } from './EraserPanel'
 
 export function FileImportPanel() {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -23,6 +25,7 @@ export function FileImportPanel() {
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
+  const [eraserOpen, setEraserOpen] = useState(false)
   const [importTab, setImportTab] = useState<'file' | 'shape'>('file')
   const [shapeType, setShapeType] = useState<SimpleShape>('rect')
   const [shapeWidth, setShapeWidth] = useState(90)
@@ -240,6 +243,17 @@ export function FileImportPanel() {
         <img src={art.dataUrl} alt={art.name} className="max-h-full max-w-full object-contain" />
       </div>
 
+      {art.kind !== 'shape' && (() => {
+        const dpi = effectiveDpi(art)
+        const level = dpiLevel(dpi)
+        return (
+          <div className={clsx('flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium', DPI_LEVEL_CLASSES[level])}>
+            <span>DPI efetivo no tamanho atual: <strong>{Math.round(dpi)}</strong></span>
+            <span>{DPI_LEVEL_LABEL[level]}</span>
+          </div>
+        )
+      })()}
+
       {art.kind === 'pdf' && art.pageCount && art.pageCount > 1 && (
         <div>
           <label className="text-xs font-medium text-text-secondary dark:text-stone-400">Página do PDF</label>
@@ -321,6 +335,20 @@ export function FileImportPanel() {
         <p className="text-[11px] text-text-muted -mt-2">
           Rastreia a arte e corta a margem de fundo (branco ou transparente), ajustando a medida para o tamanho real.
         </p>
+
+        <button
+          onClick={() => setEraserOpen(true)}
+          disabled={processing}
+          className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border border-border dark:border-border-dark text-text-primary dark:text-stone-100 hover:border-primary disabled:opacity-50"
+        >
+          <Eraser size={14} className="text-primary" />
+          Apagar partes da arte
+        </button>
+        <p className="text-[11px] text-text-muted -mt-2">
+          Abre um editor para apagar manualmente (borracha) pedaços da arte antes de montar — útil para limpar sujeira, marcas d&apos;água ou sobras do fundo.
+        </p>
+
+        {eraserOpen && <EraserPanel onClose={() => setEraserOpen(false)} />}
 
         <div className="rounded-lg border border-border dark:border-border-dark p-3 space-y-2.5">
           <label className="flex items-center justify-between gap-3 cursor-pointer">

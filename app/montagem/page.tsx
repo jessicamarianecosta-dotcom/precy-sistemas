@@ -50,7 +50,7 @@ export default async function MontagemPublicPage() {
       </main>
 
       <footer className="max-w-[1400px] mx-auto px-4 py-8 text-center text-xs text-text-muted dark:text-stone-500">
-        PRECY MONTAGEM é uma ferramenta do{' '}
+        Precy Montagem é uma ferramenta do{' '}
         <Link href="/" className="text-primary hover:underline">Precy+</Link>.
         Nenhum arquivo enviado aqui é armazenado em nossos servidores.
       </footer>

@@ -344,6 +344,50 @@ export function tightenRollLength(result: PackingResult, marginTopMm: number, ma
  * largura, não 120cm. Mesma lógica de `tightenRollLength`, no eixo da
  * largura.
  */
+export interface ReductionSuggestion {
+  originalWidthMm: number
+  originalHeightMm: number
+  suggestedWidthMm: number
+  suggestedHeightMm: number
+  /** Percentual do tamanho original mantido (ex: 82 = reduzida para 82% do tamanho). */
+  scalePct: number
+}
+
+/**
+ * Quando a arte não cabe nem na orientação atual nem girada, calcula a maior
+ * redução proporcional (a que preserva o máximo possível do tamanho
+ * original) que faz a peça caber sozinha na área útil — usada como última
+ * sugestão antes de admitir "não encaixa" (ver `checkFitAndAdjust` na
+ * store). `usableHeightMm` null significa "sem limite de altura/comprimento"
+ * (bobina no modo "informar quantidade", onde o comprimento cresce para
+ * acomodar — só a largura da bobina é uma restrição física real).
+ */
+export function computeReductionSuggestion(
+  usableWidthMm: number,
+  usableHeightMm: number | null,
+  itemWidthMm: number,
+  itemHeightMm: number,
+): ReductionSuggestion | null {
+  if (usableWidthMm <= 0 || itemWidthMm <= 0 || itemHeightMm <= 0) return null
+  const scaleW = usableWidthMm / itemWidthMm
+  const scaleH = usableHeightMm != null ? usableHeightMm / itemHeightMm : Infinity
+  const rawScale = Math.min(scaleW, scaleH)
+  if (!Number.isFinite(rawScale) || rawScale <= 0 || rawScale >= 1) return null
+
+  // Pequena folga de segurança (0,5%) para o resultado reduzido não ficar
+  // "encostado" no limite exato, onde um arredondamento de ponto flutuante
+  // na conta de encaixe (fitCount) poderia reprovar por uma fração de mm.
+  const scale = rawScale * 0.995
+
+  return {
+    originalWidthMm: itemWidthMm,
+    originalHeightMm: itemHeightMm,
+    suggestedWidthMm: itemWidthMm * scale,
+    suggestedHeightMm: itemHeightMm * scale,
+    scalePct: scale * 100,
+  }
+}
+
 export function tightenRollWidth(result: PackingResult, marginLeftMm: number, marginRightMm: number, spacingXMm: number): PackingResult {
   if (!result.fits) return result
   const gridWidth = spaceForCount(result.cols, result.itemWidthMm, spacingXMm)

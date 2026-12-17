@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import { SHEET_PRESETS, packBobina, packFolha, singleItemResult } from './packing'
+import { SHEET_PRESETS, packBobina, packFolha, singleItemResult, computeReductionSuggestion, type ReductionSuggestion } from './packing'
 import { rotateArt } from './fileImport'
 import { trimBackground, upscaleImage, removeBackgroundColor } from './imageProcessing'
 import { addBorderToArt } from './addBorder'
@@ -96,6 +96,10 @@ interface MontagemState {
   zoom: number
   loading: boolean
   error: string | null
+  /** Aviso de que a arte foi girada automaticamente porque não cabia (null = nenhum aviso pendente). */
+  autoFitNotice: string | null
+  /** Sugestão de redução proporcional quando a arte não cabe nem girada (null = não aplicável / já resolvido). */
+  reductionSuggestion: ReductionSuggestion | null
 
   past: Snapshot[]
   future: Snapshot[]
@@ -109,6 +113,10 @@ interface MontagemState {
   updateCropMarks: (patch: Partial<CropMarksConfig>) => void
   setRotation: (rotation: Rotation) => Promise<void>
   trimArtBackground: () => Promise<void>
+  eraseOriginalArt: (dataUrl: string) => Promise<void>
+  applyReductionSuggestion: () => void
+  dismissReductionSuggestion: () => void
+  dismissAutoFitNotice: () => void
   setBackgroundRemovalEnabled: (enabled: boolean) => Promise<void>
   setBackgroundRemovalRemoveHoles: (removeHoles: boolean) => Promise<void>
   setBorderEnabled: (enabled: boolean) => Promise<void>
@@ -176,6 +184,63 @@ async function recomputeArt(get: Get, set: Set) {
   }
 }
 
+/** Área útil (largura, altura) do container atual — altura null = sem limite (bobina no modo "informar quantidade", onde o comprimento cresce para acomodar). */
+function usableAreaFor(mode: AssemblyMode, folha: FolhaConfig, bobina: BobinaConfig): { widthMm: number; heightMm: number | null } | null {
+  if (mode === 'folha') {
+    return {
+      widthMm: folha.sheetWidthMm - folha.margins.left - folha.margins.right,
+      heightMm: folha.sheetHeightMm - folha.margins.top - folha.margins.bottom,
+    }
+  }
+  if (mode === 'bobina') {
+    const widthMm = bobina.rollWidthMm - bobina.margins.left - bobina.margins.right
+    const heightMm = bobina.desiredQty != null
+      ? null
+      : bobina.rollLengthMm != null ? bobina.rollLengthMm - bobina.margins.top - bobina.margins.bottom : null
+    return { widthMm, heightMm }
+  }
+  return null
+}
+
+/**
+ * Confere se a arte cabe no container atual (folha/bobina) e corrige
+ * sozinha quando não cabe, nesta ordem: (1) se girar 90° resolve, gira de
+ * verdade (a arte física, não só a conta) e avisa; (2) senão, calcula a
+ * maior redução proporcional que faria caber e deixa como sugestão (nunca
+ * aplica sozinha — precisa do botão "Aplicar redução"); (3) se nem isso for
+ * possível (ex: margens maiores que a própria folha), não há o que sugerir,
+ * e a tela mostra "Não encaixa" diretamente. Chamada após qualquer mudança
+ * que possa afetar o encaixe: nova arte, modo, config de folha/bobina ou
+ * rotação manual. Não entra em loop: só gira quando a orientação atual
+ * ainda não cabia, e a orientação resultante sempre cabe por construção
+ * (foi testada antes de girar) — uma nova checagem depois da rotação só
+ * confirma o encaixe e não aciona outra rotação.
+ */
+async function checkFitAndAdjust(get: Get, set: Set) {
+  const { art, mode, folha, bobina, rotation } = get()
+  if (!art || mode === 'unidade') return
+
+  const comparison = comparisonForMode(mode, folha, bobina, art.widthMm, art.heightMm)
+  if (comparison.normal.fits) {
+    set({ reductionSuggestion: null })
+    return
+  }
+
+  if (comparison.rotated.fits) {
+    const nextRotation = ((rotation + 90) % 360) as Rotation
+    set({
+      autoFitNotice: `A arte não coube no tamanho e na orientação originais — foi girada automaticamente para ${nextRotation}° para encaixar.`,
+      reductionSuggestion: null,
+    })
+    await get().setRotation(nextRotation)
+    return
+  }
+
+  const usable = usableAreaFor(mode, folha, bobina)
+  const suggestion = usable ? computeReductionSuggestion(usable.widthMm, usable.heightMm, art.widthMm, art.heightMm) : null
+  set({ reductionSuggestion: suggestion, autoFitNotice: null })
+}
+
 export const useMontagemStore = create<MontagemState>((set, get) => ({
   originalArt: null,
   art: null,
@@ -192,16 +257,22 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
   zoom: 1,
   loading: false,
   error: null,
+  autoFitNotice: null,
+  reductionSuggestion: null,
   past: [],
   future: [],
 
-  setArt: (art) => set({
-    originalArt: art, art, rotation: 0,
-    backgroundRemoval: defaultBackgroundRemoval(),
-    border: defaultBorder(),
-    upscale: defaultUpscale(),
-    cutContour: null, error: null,
-  }),
+  setArt: (art) => {
+    set({
+      originalArt: art, art, rotation: 0,
+      backgroundRemoval: defaultBackgroundRemoval(),
+      border: defaultBorder(),
+      upscale: defaultUpscale(),
+      cutContour: null, error: null,
+      autoFitNotice: null, reductionSuggestion: null,
+    })
+    void checkFitAndAdjust(get, set)
+  },
 
   clearArt: () => set({
     originalArt: null, art: null, rotation: 0,
@@ -209,21 +280,25 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
     border: defaultBorder(),
     upscale: defaultUpscale(),
     cutContour: null,
+    autoFitNotice: null, reductionSuggestion: null,
   }),
 
   setMode: (mode) => {
     const snap = snapshotOf(get())
     set((s) => ({ mode, past: [...s.past, snap], future: [] }))
+    void checkFitAndAdjust(get, set)
   },
 
   updateBobina: (patch) => {
     const snap = snapshotOf(get())
     set((s) => ({ bobina: { ...s.bobina, ...patch }, past: [...s.past, snap], future: [] }))
+    void checkFitAndAdjust(get, set)
   },
 
   updateFolha: (patch) => {
     const snap = snapshotOf(get())
     set((s) => ({ folha: { ...s.folha, ...patch }, past: [...s.past, snap], future: [] }))
+    void checkFitAndAdjust(get, set)
   },
 
   applyPreset: (preset) => {
@@ -239,6 +314,7 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
       past: [...s.past, snap],
       future: [],
     }))
+    void checkFitAndAdjust(get, set)
   },
 
   updateCropMarks: (patch) => set((s) => ({ cropMarks: { ...s.cropMarks, ...patch } })),
@@ -247,6 +323,7 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
     const snap = snapshotOf(get())
     set({ rotation, past: [...get().past, snap], future: [] })
     await recomputeArt(get, set)
+    void checkFitAndAdjust(get, set)
   },
 
   trimArtBackground: async () => {
@@ -261,6 +338,35 @@ export const useMontagemStore = create<MontagemState>((set, get) => ({
       set({ loading: false, error: e instanceof Error ? e.message : 'Falha ao recortar o fundo da arte.' })
     }
   },
+
+  eraseOriginalArt: async (dataUrl) => {
+    const { originalArt } = get()
+    if (!originalArt) return
+    set({ originalArt: { ...originalArt, dataUrl, hasAlpha: true }, error: null })
+    await recomputeArt(get, set)
+  },
+
+  applyReductionSuggestion: () => {
+    const { reductionSuggestion, art, originalArt } = get()
+    if (!reductionSuggestion || !art || !originalArt) return
+    const { suggestedWidthMm, suggestedHeightMm } = reductionSuggestion
+    // `art` pode estar rotacionado (largura/altura trocadas) em relação a
+    // `originalArt` — em vez de copiar a medida sugerida direto (o que
+    // inverteria `originalArt` quando a rotação for 90°/270°), aplica a
+    // MESMA escala proporcional (um só fator, igual nos dois eixos) a cada
+    // um na sua própria orientação original.
+    const scale = suggestedWidthMm / art.widthMm
+    set({
+      art: { ...art, widthMm: suggestedWidthMm, heightMm: suggestedHeightMm },
+      originalArt: { ...originalArt, widthMm: originalArt.widthMm * scale, heightMm: originalArt.heightMm * scale },
+      reductionSuggestion: null,
+      cutContour: null,
+    })
+    void checkFitAndAdjust(get, set)
+  },
+
+  dismissReductionSuggestion: () => set({ reductionSuggestion: null }),
+  dismissAutoFitNotice: () => set({ autoFitNotice: null }),
 
   setBackgroundRemovalEnabled: async (enabled) => {
     const snap = snapshotOf(get())

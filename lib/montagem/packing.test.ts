@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestRollPacking, bestSheetPacking, computeRollPacking, computeSheetPacking, fitCount, packBobina, packFolha, singleItemResult, spaceForCount, tightenRollLength, tightenRollWidth } from './packing'
+import { bestRollPacking, bestSheetPacking, computeReductionSuggestion, computeRollPacking, computeSheetPacking, fitCount, packBobina, packFolha, singleItemResult, spaceForCount, tightenRollLength, tightenRollWidth } from './packing'
 import { computeTilePositions } from './layout'
 import type { BobinaConfig, FolhaConfig } from './types'
 
@@ -274,6 +274,46 @@ describe('bug real: exportação cortando a última coluna/linha na borda da pá
       expect(t.xMm + t.widthMm).toBeLessThanOrEqual(tightened.containerWidthMm + 1e-6)
       expect(t.yMm + t.heightMm).toBeLessThanOrEqual(tightened.containerHeightMm + 1e-6)
     }
+  })
+})
+
+describe('item não cabe na bobina — gira automaticamente (Precy Montagem, prompt 3, item 11)', () => {
+  it('arte 30×15cm numa bobina de 28cm: não cabe na orientação original, mas cabe girada 90°', () => {
+    const comparison = bestRollPacking({
+      rollWidthMm: 280, itemWidthMm: 300, itemHeightMm: 150,
+      margins: NO_MARGIN, spacing: { x: 0, y: 0 },
+      rollLengthMm: 1000, desiredQty: null,
+    })
+    expect(comparison.normal.fits).toBe(false) // 300mm > 280mm de largura útil
+    expect(comparison.rotated.fits).toBe(true) // girada, 150mm cabe em 280mm
+    expect(comparison.rotated.cols).toBe(1)
+  })
+})
+
+describe('computeReductionSuggestion (Precy Montagem, prompt 3, item 12)', () => {
+  it('sugere null quando a peça já cabe (nada para reduzir)', () => {
+    expect(computeReductionSuggestion(200, 300, 100, 50)).toBeNull()
+  })
+
+  it('sugere a maior redução proporcional que cabe na largura', () => {
+    // Peça de 300×150mm numa área útil de 200×500mm — só a largura limita.
+    const suggestion = computeReductionSuggestion(200, 500, 300, 150)
+    expect(suggestion).not.toBeNull()
+    expect(suggestion!.suggestedWidthMm).toBeLessThanOrEqual(200)
+    // Mantém a proporção original (2:1).
+    expect(suggestion!.suggestedWidthMm / suggestion!.suggestedHeightMm).toBeCloseTo(300 / 150, 5)
+    expect(suggestion!.scalePct).toBeLessThan(100)
+    expect(suggestion!.scalePct).toBeGreaterThan(60)
+  })
+
+  it('sem limite de altura (bobina por quantidade), só a largura entra na conta', () => {
+    const suggestion = computeReductionSuggestion(100, null, 300, 150)
+    expect(suggestion).not.toBeNull()
+    expect(suggestion!.suggestedWidthMm).toBeLessThanOrEqual(100)
+  })
+
+  it('retorna null se nem a largura útil existe (margens maiores que a folha)', () => {
+    expect(computeReductionSuggestion(0, 100, 50, 50)).toBeNull()
   })
 })
 

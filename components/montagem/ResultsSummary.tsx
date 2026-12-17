@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, CheckCircle2, RotateCw } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, RotateCw, Info, X, Shrink } from 'lucide-react'
 import { useMontagemStore, useMontagemComparison } from '@/lib/montagem/store'
 import { formatArea, formatBobinaLengthCmM, formatBrNumber, formatMm, formatPercent } from '@/lib/montagem/units'
 import type { Rotation } from '@/lib/montagem/types'
@@ -14,6 +14,11 @@ export function ResultsSummary() {
   const rotation = useMontagemStore((s) => s.rotation)
   const setRotation = useMontagemStore((s) => s.setRotation)
   const loading = useMontagemStore((s) => s.loading)
+  const autoFitNotice = useMontagemStore((s) => s.autoFitNotice)
+  const dismissAutoFitNotice = useMontagemStore((s) => s.dismissAutoFitNotice)
+  const reductionSuggestion = useMontagemStore((s) => s.reductionSuggestion)
+  const applyReductionSuggestion = useMontagemStore((s) => s.applyReductionSuggestion)
+  const dismissReductionSuggestion = useMontagemStore((s) => s.dismissReductionSuggestion)
 
   if (!comparison) {
     return (
@@ -51,7 +56,36 @@ export function ResultsSummary() {
         )}
       </div>
 
-      {!best.fits && best.reason && (
+      {autoFitNotice && (
+        <div className="flex items-start gap-2 text-xs text-primary bg-primary-50 dark:bg-primary/10 rounded-lg px-3 py-2">
+          <Info size={14} className="flex-shrink-0 mt-0.5" />
+          <span className="flex-1">{autoFitNotice}</span>
+          <button onClick={dismissAutoFitNotice} className="text-primary/70 hover:text-primary flex-shrink-0" title="Dispensar">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {!best.fits && reductionSuggestion && (
+        <div className="rounded-lg border border-primary/40 bg-primary-50 dark:bg-primary/10 p-3 space-y-2">
+          <p className="text-xs text-text-primary dark:text-stone-100 flex items-start gap-1.5">
+            <Shrink size={14} className="text-primary flex-shrink-0 mt-0.5" />
+            A arte não cabe, nem girando. Reduzindo para <strong>{reductionSuggestion.scalePct.toFixed(0)}%</strong> do tamanho
+            (de {formatMm(reductionSuggestion.originalWidthMm, 'mm')} × {formatMm(reductionSuggestion.originalHeightMm, 'mm')}{' '}
+            para {formatMm(reductionSuggestion.suggestedWidthMm, 'mm')} × {formatMm(reductionSuggestion.suggestedHeightMm, 'mm')}), ela encaixa.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={dismissReductionSuggestion} className="py-1.5 rounded-lg text-xs font-semibold border border-border dark:border-border-dark text-text-secondary dark:text-stone-400">
+              Recusar
+            </button>
+            <button onClick={applyReductionSuggestion} className="py-1.5 rounded-lg text-xs font-semibold bg-primary text-white">
+              Aplicar redução
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!best.fits && !reductionSuggestion && best.reason && (
         <p className="text-sm text-error bg-error-light rounded-lg px-3 py-2">{best.reason}</p>
       )}
 

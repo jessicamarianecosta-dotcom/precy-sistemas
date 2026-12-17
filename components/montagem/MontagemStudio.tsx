@@ -10,6 +10,7 @@ import { CanvasPreview } from './CanvasPreview'
 import { ExportPanel } from './ExportPanel'
 import { CutContourPanel } from './CutContourPanel'
 import { BorderPanel } from './BorderPanel'
+import { MultiArtPanel } from './MultiArtPanel'
 import { useMontagemStore } from '@/lib/montagem/store'
 
 interface Props {
@@ -26,7 +27,7 @@ export function MontagemStudio({ variant }: Props) {
         <div>
           <h1 className="text-2xl font-bold text-text-primary dark:text-stone-100 flex items-center gap-2">
             <Ruler className="text-primary" size={24} />
-            PRECY MONTAGEM
+            Precy Montagem
           </h1>
           <p className="text-sm text-text-secondary dark:text-stone-400 mt-0.5">
             Monte e aproveite artes gráficas em folhas ou bobinas, com cálculo exato de encaixe.
@@ -57,6 +58,7 @@ export function MontagemStudio({ variant }: Props) {
               )}
             </div>
           )}
+          {art && mode !== 'unidade' && <MultiArtPanel />}
         </div>
 
         {/* Centro: visualização — sempre antes dos resultados/exportação no mobile

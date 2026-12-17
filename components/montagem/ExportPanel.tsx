@@ -25,6 +25,14 @@ export function ExportPanel() {
   const [includeCutContour, setIncludeCutContour] = useState(true)
   const [busy, setBusy] = useState<'pdf' | 'png' | 'faca-pdf' | 'faca-svg' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [fileName, setFileName] = useState('')
+
+  // Nome digitado pela pessoa, "fatiado" pra virar um nome de arquivo seguro
+  // (sem espaço/acentuação/caractere especial) — sem nome digitado, cai de
+  // volta num carimbo de data/hora, como antes.
+  const safeName = fileName.trim()
+    ? fileName.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase()
+    : String(Date.now())
 
   const isUnidade = mode === 'unidade'
   const margins = mode === 'folha' ? folha.margins : mode === 'bobina' ? bobina.margins : { top: 0, right: 0, bottom: 0, left: 0 }
@@ -58,7 +66,7 @@ export function ExportPanel() {
       const blob = await exportPng(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, art.dataUrl, {
         dpi, transparentBg: effectiveBackground === 'transparent', cropMarks,
       })
-      downloadBlob(blob, `precy-montagem-${Date.now()}.png`)
+      downloadBlob(blob, `precy-impressao-${safeName}.png`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar PNG.')
     } finally {
@@ -73,7 +81,7 @@ export function ExportPanel() {
       exportPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, art.dataUrl, {
         cropMarks, background: effectiveBackground,
         cutContour: includeCutContour ? cutContour : null,
-      }, `precy-montagem-${Date.now()}.pdf`)
+      }, `precy-impressao-${safeName}.pdf`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar PDF.')
     } finally {
@@ -85,7 +93,7 @@ export function ExportPanel() {
     if (!exportResult || !cutContour) return
     setBusy('faca-pdf'); setError(null)
     try {
-      exportCutContourPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${Date.now()}.pdf`)
+      exportCutContourPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${safeName}.pdf`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar a faca.')
     } finally {
@@ -97,7 +105,7 @@ export function ExportPanel() {
     if (!exportResult || !cutContour) return
     setBusy('faca-svg'); setError(null)
     try {
-      exportCutContourSvg(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${Date.now()}.svg`)
+      exportCutContourSvg(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${safeName}.svg`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar a faca.')
     } finally {
@@ -116,6 +124,20 @@ export function ExportPanel() {
           Modo &ldquo;Peça única&rdquo;: baixa só esta arte (com borda/faca, se ativas), no tamanho dela mesma — sem montar em folha ou bobina.
         </p>
       )}
+
+      <div>
+        <label className="text-xs font-medium text-text-secondary dark:text-stone-400">Nome do arquivo</label>
+        <input
+          type="text"
+          value={fileName}
+          onChange={(e) => setFileName(e.target.value)}
+          placeholder="ex: adesivo-cliente-x"
+          className="input mt-1.5 w-full"
+        />
+        <p className="text-[11px] text-text-muted mt-1">
+          Os downloads saem como <code>precy-faca-{safeName}</code> e <code>precy-impressao-{safeName}</code>. Em branco, usa a data/hora.
+        </p>
+      </div>
 
       <div>
         <label className="text-xs font-medium text-text-secondary dark:text-stone-400">Resolução PNG (DPI)</label>
