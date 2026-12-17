@@ -64,6 +64,35 @@ export interface CropMarksConfig {
   markOffsetMm: number
 }
 
+/**
+ * Marcas de registro para plotter de corte óptico. Recurso ainda não validado
+ * (modelo de plotter e programa de corte em definição) — ver
+ * `REGISTRATION_MARKS_FEATURE_ENABLED` em `featureFlags.ts`, que mantém a UI
+ * oculta e `enabled` travado em `false` enquanto isso.
+ */
+export interface RegistrationMarksConfig {
+  enabled: boolean
+  sizeMm: number
+  insetMm: number
+}
+
+/**
+ * Uma arte adicional "congelada" na mistura (ver item "misturar artes
+ * diferentes na mesma folha/bobina"): uma cópia estática da arte principal
+ * no momento em que foi adicionada (já com borda/rotação aplicadas, se
+ * houver), com sua própria quantidade e sua própria linha de corte —
+ * completamente independente da arte principal que continua sendo editada
+ * na tela.
+ */
+export interface ExtraArtEntry {
+  id: string
+  art: ImportedArt
+  /** Arte (sem borda) usada para gerar `cutContour` — mesmo princípio de `preBorderArt` para a arte principal. */
+  preBorderArt: ImportedArt
+  qty: number
+  cutContour: CutContour | null
+}
+
 export interface PackingResult {
   cols: number
   rows: number

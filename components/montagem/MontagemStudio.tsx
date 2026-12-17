@@ -2,7 +2,7 @@
 
 import { Ruler } from 'lucide-react'
 import { FileImportPanel } from './FileImportPanel'
-import { ModeTabs, UndoRedoButtons, CropMarksPanel } from './Toolbar'
+import { ModeTabs, UndoRedoButtons, CropMarksPanel, RegistrationMarksPanel } from './Toolbar'
 import { BobinaForm } from './BobinaForm'
 import { FolhaForm } from './FolhaForm'
 import { ResultsSummary } from './ResultsSummary'
@@ -11,6 +11,7 @@ import { ExportPanel } from './ExportPanel'
 import { CutContourPanel } from './CutContourPanel'
 import { BorderPanel } from './BorderPanel'
 import { EraserPanel } from './EraserPanel'
+import { MixArtsPanel } from './MixArtsPanel'
 import { useMontagemStore } from '@/lib/montagem/store'
 
 interface Props {
@@ -82,9 +83,11 @@ export function MontagemStudio({ variant }: Props) {
         <div className="space-y-4 order-3 min-w-0">
           <ResultsSummary />
           {art && <CropMarksPanel />}
+          {art && <RegistrationMarksPanel />}
           {art && art.kind !== 'shape' && <EraserPanel />}
           {art && art.kind !== 'shape' && <BorderPanel />}
           {art && art.kind !== 'shape' && <CutContourPanel />}
+          {art && art.kind !== 'shape' && <MixArtsPanel />}
           {art && <ExportPanel />}
         </div>
       </div>

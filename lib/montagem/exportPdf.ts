@@ -1,10 +1,13 @@
 import jsPDF from 'jspdf'
-import { computeContourTilePaths, computeCropMarks, computeTilePositions } from './layout'
-import type { CropMarksConfig, CutContour, PackingResult } from './types'
+import { computeContourTilePaths, computeCropMarks, computeRegistrationMarks, computeTilePositions } from './layout'
+import { REGISTRATION_MARKS_FEATURE_ENABLED } from './featureFlags'
+import type { CropMarksConfig, CutContour, PackingResult, RegistrationMarksConfig } from './types'
 import { downloadBlob } from './exportPng'
 
 export interface PdfExportOptions {
   cropMarks: CropMarksConfig
+  /** Opcional — ver `REGISTRATION_MARKS_FEATURE_ENABLED` em `featureFlags.ts`. Ignorado enquanto a flag estiver desligada. */
+  registrationMarks?: RegistrationMarksConfig
   /**
    * 'white' desenha um retângulo branco atrás de cada peça antes da imagem
    * (garante fundo sólido mesmo se a arte tiver pixels transparentes).
@@ -47,6 +50,18 @@ export function exportPdf(
     const marks = computeCropMarks(tiles, opts.cropMarks.markLengthMm, opts.cropMarks.markOffsetMm)
     doc.setDrawColor(0, 0, 0)
     doc.setLineWidth(0.15)
+    for (const m of marks) {
+      doc.line(m.x1Mm, m.y1Mm, m.x2Mm, m.y2Mm)
+    }
+  }
+
+  if (REGISTRATION_MARKS_FEATURE_ENABLED && opts.registrationMarks?.enabled) {
+    const marks = computeRegistrationMarks(
+      result.usableWidthMm, result.usableHeightMm, marginLeftMm, marginTopMm,
+      opts.registrationMarks.sizeMm, opts.registrationMarks.insetMm,
+    )
+    doc.setDrawColor(0, 102, 255)
+    doc.setLineWidth(0.12)
     for (const m of marks) {
       doc.line(m.x1Mm, m.y1Mm, m.x2Mm, m.y2Mm)
     }

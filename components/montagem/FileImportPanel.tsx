@@ -13,6 +13,7 @@ import { useMontagemStore } from '@/lib/montagem/store'
 import { fromMm, toMm, type Unit } from '@/lib/montagem/units'
 import type { Rotation } from '@/lib/montagem/types'
 import { NumberInput } from '@/components/ui/NumberInput'
+import { QualityBadge } from '@/components/montagem/QualityBadge'
 
 export function FileImportPanel() {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -248,6 +249,10 @@ export function FileImportPanel() {
       <div className="rounded-xl overflow-hidden border border-border dark:border-border-dark bg-stone-100 dark:bg-stone-900 flex items-center justify-center" style={{ height: 140 }}>
         <img src={art.dataUrl} alt={art.name} className="max-h-full max-w-full object-contain" />
       </div>
+
+      {art.kind !== 'shape' && (
+        <QualityBadge widthPx={art.widthPx} heightPx={art.heightPx} widthMm={art.widthMm} heightMm={art.heightMm} />
+      )}
 
       {art.kind === 'pdf' && art.pageCount && art.pageCount > 1 && (
         <div>

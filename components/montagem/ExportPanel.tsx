@@ -3,11 +3,12 @@
 import { useState } from 'react'
 import { Download, FileDown, Image as ImageIcon, Loader2, Scissors } from 'lucide-react'
 import { clsx } from 'clsx'
-import { useMontagemStore, useMontagemComparison } from '@/lib/montagem/store'
-import { exportPng, downloadBlob, sanitizeFileNamePart } from '@/lib/montagem/exportPng'
+import { useMontagemStore, useMontagemComparison, useMontagemMixLayout, MIX_PRIMARY_ID } from '@/lib/montagem/store'
+import { exportPng, exportTilesPng, downloadBlob, sanitizeFileNamePart } from '@/lib/montagem/exportPng'
 import { exportPdf } from '@/lib/montagem/exportPdf'
-import { exportCutContourPdf, exportCutContourSvg } from '@/lib/montagem/exportCutContour'
+import { exportCutContourPdf, exportCutContourSvg, exportTilesCutContourPdf } from '@/lib/montagem/exportCutContour'
 import { tightenRollLength, tightenRollWidth } from '@/lib/montagem/packing'
+import type { ImportedArt } from '@/lib/montagem/types'
 
 type Background = 'white' | 'transparent'
 
@@ -17,16 +18,19 @@ export function ExportPanel() {
   const bobina = useMontagemStore((s) => s.bobina)
   const folha = useMontagemStore((s) => s.folha)
   const cropMarks = useMontagemStore((s) => s.cropMarks)
+  const registrationMarks = useMontagemStore((s) => s.registrationMarks)
   const cutContour = useMontagemStore((s) => s.cutContour)
+  const extraArts = useMontagemStore((s) => s.extraArts)
   const fileName = useMontagemStore((s) => s.fileName)
   const setFileName = useMontagemStore((s) => s.setFileName)
   const comparison = useMontagemComparison()
+  const mixLayout = useMontagemMixLayout()
 
   const safeFileName = sanitizeFileNamePart(fileName)
   const [dpi, setDpi] = useState(300)
   const [background, setBackground] = useState<Background>('white')
   const [includeCutContour, setIncludeCutContour] = useState(true)
-  const [busy, setBusy] = useState<'pdf' | 'png' | 'faca-pdf' | 'faca-svg' | null>(null)
+  const [busy, setBusy] = useState<'pdf' | 'png' | 'faca-pdf' | 'faca-svg' | 'mix' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const isUnidade = mode === 'unidade'
@@ -59,7 +63,7 @@ export function ExportPanel() {
     setBusy('png'); setError(null)
     try {
       const blob = await exportPng(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, art.dataUrl, {
-        dpi, transparentBg: effectiveBackground === 'transparent', cropMarks,
+        dpi, transparentBg: effectiveBackground === 'transparent', cropMarks, registrationMarks,
       })
       downloadBlob(blob, `precy-impressao-${safeFileName}.png`)
     } catch (e) {
@@ -74,7 +78,7 @@ export function ExportPanel() {
     setBusy('pdf'); setError(null)
     try {
       exportPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, art.dataUrl, {
-        cropMarks, background: effectiveBackground,
+        cropMarks, registrationMarks, background: effectiveBackground,
         cutContour: includeCutContour ? cutContour : null,
       }, `precy-impressao-${safeFileName}.pdf`)
     } catch (e) {
@@ -103,6 +107,38 @@ export function ExportPanel() {
       exportCutContourSvg(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${safeFileName}.svg`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar a faca.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function handleExportMix() {
+    if (!art || !mixLayout) return
+    setBusy('mix'); setError(null)
+    try {
+      const artsById = new Map<string, { art: ImportedArt; cutContour: typeof cutContour; label: string }>()
+      artsById.set(MIX_PRIMARY_ID, { art, cutContour, label: safeFileName })
+      for (const e of extraArts) {
+        artsById.set(e.id, { art: e.art, cutContour: e.cutContour, label: sanitizeFileNamePart(e.art.name, `extra-${e.id.slice(0, 4)}`) })
+      }
+      for (const item of mixLayout.items) {
+        if (item.tiles.length === 0) continue
+        const entry = artsById.get(item.id)
+        if (!entry) continue
+        const blob = await exportTilesPng(
+          mixLayout.containerWidthMm, mixLayout.containerHeightMm, item.tiles, entry.art.dataUrl,
+          { dpi, transparentBg: entry.art.hasAlpha && effectiveBackground === 'transparent' },
+        )
+        downloadBlob(blob, `precy-impressao-${safeFileName}-${entry.label}.png`)
+        if (entry.cutContour) {
+          exportTilesCutContourPdf(
+            mixLayout.containerWidthMm, mixLayout.containerHeightMm, item.tiles, entry.cutContour,
+            `precy-faca-${safeFileName}-${entry.label}.pdf`,
+          )
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao exportar a mistura.')
     } finally {
       setBusy(null)
     }
@@ -228,6 +264,25 @@ export function ExportPanel() {
               SVG
             </button>
           </div>
+        </div>
+      )}
+
+      {extraArts.length > 0 && mixLayout && (
+        <div className="border-t border-border dark:border-border-dark pt-3 space-y-2">
+          <p className="text-xs font-medium text-text-secondary dark:text-stone-400">
+            Mistura de artes ({extraArts.length + 1} arte{extraArts.length + 1 > 1 ? 's' : ''} na mesma {mode === 'bobina' ? 'bobina' : 'folha'})
+          </p>
+          <p className="text-[11px] text-text-muted">
+            Baixa um arquivo de impressão e, quando houver linha de corte, um de faca separado para cada arte da mistura — todos no mesmo tamanho de folha/bobina combinada, para ficarem alinhados ao sobrepor.
+          </p>
+          <button
+            onClick={handleExportMix}
+            disabled={busy !== null}
+            className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {busy === 'mix' ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+            Exportar mistura (todas as artes)
+          </button>
         </div>
       )}
 

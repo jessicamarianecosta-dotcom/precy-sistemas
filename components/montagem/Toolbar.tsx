@@ -1,8 +1,9 @@
 'use client'
 
-import { Undo2, Redo2, Scissors } from 'lucide-react'
+import { Undo2, Redo2, Scissors, Crosshair } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useMontagemStore } from '@/lib/montagem/store'
+import { REGISTRATION_MARKS_FEATURE_ENABLED } from '@/lib/montagem/featureFlags'
 import { NumberField } from './NumberField'
 
 export function ModeTabs() {
@@ -81,6 +82,40 @@ export function CropMarksPanel() {
         <div className="grid grid-cols-2 gap-3 pt-1">
           <NumberField label="Comprimento da marca (mm)" value={cropMarks.markLengthMm} step={0.5} onChange={(markLengthMm) => updateCropMarks({ markLengthMm })} />
           <NumberField label="Distância da marca (mm)" value={cropMarks.markOffsetMm} step={0.5} onChange={(markOffsetMm) => updateCropMarks({ markOffsetMm })} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Marcas de registro (plotter de corte óptico) — recurso ainda em definição
+ * (modelo de plotter/programa de corte não escolhidos). Enquanto
+ * `REGISTRATION_MARKS_FEATURE_ENABLED` for `false`, este painel não renderiza
+ * nada: não existe controle na interface para ligar o recurso.
+ */
+export function RegistrationMarksPanel() {
+  const registrationMarks = useMontagemStore((s) => s.registrationMarks)
+  const updateRegistrationMarks = useMontagemStore((s) => s.updateRegistrationMarks)
+
+  if (!REGISTRATION_MARKS_FEATURE_ENABLED) return null
+
+  return (
+    <div className="card rounded-2xl p-4 space-y-3">
+      <button
+        onClick={() => updateRegistrationMarks({ enabled: !registrationMarks.enabled })}
+        className="flex items-center gap-2 font-semibold text-sm text-text-primary dark:text-stone-100"
+      >
+        <Crosshair size={16} className={registrationMarks.enabled ? 'text-primary' : 'text-text-muted'} />
+        Marcas de registro (plotter)
+        <span className={clsx('ml-auto text-xs px-2 py-0.5 rounded-full', registrationMarks.enabled ? 'bg-primary text-white' : 'bg-stone-200 text-text-muted')}>
+          {registrationMarks.enabled ? 'Ativado' : 'Desativado'}
+        </span>
+      </button>
+      {registrationMarks.enabled && (
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          <NumberField label="Tamanho da cruz (mm)" value={registrationMarks.sizeMm} step={0.5} onChange={(sizeMm) => updateRegistrationMarks({ sizeMm })} />
+          <NumberField label="Distância da borda (mm)" value={registrationMarks.insetMm} step={0.5} onChange={(insetMm) => updateRegistrationMarks({ insetMm })} />
         </div>
       )}
     </div>
