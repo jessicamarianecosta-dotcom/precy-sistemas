@@ -960,7 +960,7 @@ Deno.serve(async (req: Request) => {
   if (acao === "editar_cliente") return await handleEditarCliente(body);
   if (acao === "excluir_cliente") return await handleExcluirCliente(body);
   if (acao === "comando_bolha") return await handleComandoBolha(body);
-  if (acao === "perguntar_bolha") return await handlePerguntarBolha(body);
+  if (acao === "perguntar_bolha") return await handlePerguntarBolha(body, sessao.token!, sessao.userId ?? null);
   if (acao === "criar_pedido_bolha") return await handleCriarPedidoBolha(body, sessao.token!);
   if (acao === "financeiro_bolha") return await handleFinanceiroBolha(body, sessao.token!, sessao.userId ?? null);
   if (acao === "listar_comandos_bolha") return await handleListarComandosBolha();
@@ -1701,10 +1701,18 @@ async function aplicarComandoPrecoEspecial(comando: ComandoPrecoEspecial): Promi
   return `Guardado ✓ pra ${comando.cliente_nome}, "${produto.nome}" passa a ser R$ ${comando.preco_m2.toFixed(2)} o metro.`;
 }
 
-async function handlePerguntarBolha(body: any) {
+async function handlePerguntarBolha(body: any, token: string, userId: string | null) {
   const texto: string = typeof body?.texto === "string" ? body.texto.trim() : "";
   if (!texto) {
     return jsonResponse({ erro: "Texto da pergunta é obrigatório." }, 400);
+  }
+
+  // Pergunta/comando financeiro (pagamento, dívida, despesa, entrada) feito
+  // pelo mesmo caminho que ela já usa pra tudo (perguntar_bolha) — detecta
+  // ANTES do fluxo normal de pergunta, senão cai no histórico/treinamento
+  // e nunca chega a consultar o Precy+ de verdade.
+  if (await pareceComandoFinanceiro(texto)) {
+    return await handleFinanceiroBolha(body, token, userId);
   }
 
   if (!GROQ_API_KEY) {
@@ -2601,10 +2609,14 @@ type PedidoAberto = {
   remaining_amount: number;
 };
 
+// "em aberto" = não cancelado E (payment_status ainda não é "paid" OU sobra
+// saldo de verdade) — alguns pedidos no Precy têm payment_status="paid" com
+// remaining_amount > 0 (dado inconsistente de edição manual/antiga), então
+// nunca confia só no payment_status pra não esconder dívida real.
 async function buscarPedidosAbertosCliente(token: string, clienteId: string): Promise<PedidoAberto[]> {
   const r = await chamarRestPrecy(
     "orders",
-    `?company_id=eq.${PRECY_COMPANY_ID}&customer_id=eq.${clienteId}&status=neq.cancelled&payment_status=neq.paid&select=id,order_number,service_name,total,remaining_amount,order_date,created_at&order=order_date.asc.nullslast,created_at.asc`,
+    `?company_id=eq.${PRECY_COMPANY_ID}&customer_id=eq.${clienteId}&status=neq.cancelled&or=(payment_status.neq.paid,remaining_amount.gt.0)&select=id,order_number,service_name,total,remaining_amount,order_date,created_at&order=order_date.asc.nullslast,created_at.asc`,
     token
   );
   if (!r.ok || !Array.isArray(r.dados)) return [];
@@ -2694,6 +2706,25 @@ async function buscarUltimaAcaoFinanceiraExecutada(): Promise<{ id: string; acao
   const linha = r.dados[0];
   if (!linha.acao_pendente || !linha.acao_pendente.executada) return null;
   return { id: linha.id, acao: linha.acao_pendente };
+}
+
+// Detecta se um texto vindo de "perguntar_bolha" é na verdade um comando/
+// pergunta financeira (pagamento, dívida, despesa, entrada) — só por regex,
+// sem custo de LLM, pra decidir se delega pra handleFinanceiroBolha. Um
+// "confirma"/"cancela"/"desfaz" solto só conta como financeiro se já existe
+// uma ação financeira esperando confirmação (senão pode ser sobre outra
+// coisa, ex. confirmar um pedido).
+const FINANCEIRO_PALAVRAS_REGEX =
+  /\bpagou\b|\bpagament|\brecebeu\b|\breceb[ie]|\bdespesa\b|\bgastei\b|\bgasto\b|\bdivida\b|\bdeve\b|\bdevendo\b|quem (ta |esta )?devendo|quanto entrou|quanto recebi|quanto (ela|ele) deve/;
+const FINANCEIRO_CONFIRMA_CANCELA_DESFAZ_REGEX =
+  /\bconfirma(do)?\b|\bpode confirmar\b|\bisso mesmo\b|\bmanda ver\b|\bcancela\b|\bnao confirma\b|\bdeixa pra la\b|\besquece (isso|essa)\b|\bdesfaz|\bdesfazer|\bestorna|\bestornar\b/;
+
+async function pareceComandoFinanceiro(texto: string): Promise<boolean> {
+  const t = normalizar(texto);
+  if (FINANCEIRO_PALAVRAS_REGEX.test(t)) return true;
+  if (!FINANCEIRO_CONFIRMA_CANCELA_DESFAZ_REGEX.test(t)) return false;
+  const pendente = await buscarAcaoFinanceiraPendente();
+  return !!pendente;
 }
 
 async function handleFinanceiroBolha(body: any, token: string, userId: string | null) {
