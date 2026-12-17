@@ -50,3 +50,6 @@ lerna-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Supabase CLI local cache
+supabase/.temp/
