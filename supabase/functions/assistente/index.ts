@@ -2015,42 +2015,40 @@ function distanciaLevenshtein(a: string, b: string): number {
   return dp[linhas - 1][colunas - 1];
 }
 
-// Acha, entre clientes já cadastrados, um nome bem parecido com o que foi
+// Acha, entre clientes já cadastrados, nomes parecidos com o que foi
 // dito/digitado (tolera erro pequeno de transcrição: letra trocada, "s" a
 // mais/a menos, acento). Compara contra o nome completo e contra cada parte
-// dele (porque normalmente só o primeiro nome é dito). Só devolve candidato
-// se a distância for pequena E não houver empate com outro candidato — na
-// dúvida, não devolve nada (não decide sozinho).
-function encontrarClienteParecido(
+// dele (porque normalmente só o primeiro nome é dito). Devolve TODOS os
+// cadastros dentro da tolerância, ordenados do mais parecido pro menos —
+// se vier mais de um, quem chama pergunta em vez de escolher sozinho.
+function encontrarClientesParecidos(
   nomeBuscado: string,
   candidatos: { id: string; name: string }[]
-): { id: string; name: string } | null {
+): { id: string; name: string }[] {
   const alvo = normalizar(nomeBuscado.trim());
-  if (!alvo) return null;
+  if (!alvo) return [];
 
-  let melhor: { id: string; name: string } | null = null;
-  let melhorDistancia = Infinity;
-  let empate = false;
+  const melhorPorId = new Map<string, { candidato: { id: string; name: string }; distancia: number }>();
 
   for (const candidato of candidatos) {
     const partes = [normalizar(candidato.name), ...normalizar(candidato.name).split(/\s+/)];
+    let melhorDoCandidato = Infinity;
     for (const parte of partes) {
       if (!parte) continue;
       const distancia = distanciaLevenshtein(alvo, parte);
       const toleravel = Math.max(1, Math.round(Math.min(alvo.length, parte.length) / 4));
-      if (distancia > toleravel) continue;
-      if (distancia < melhorDistancia) {
-        melhorDistancia = distancia;
-        melhor = candidato;
-        empate = false;
-      } else if (distancia === melhorDistancia && melhor && melhor.id !== candidato.id) {
-        empate = true;
+      if (distancia <= toleravel && distancia < melhorDoCandidato) {
+        melhorDoCandidato = distancia;
       }
+    }
+    if (melhorDoCandidato < Infinity) {
+      melhorPorId.set(candidato.id, { candidato, distancia: melhorDoCandidato });
     }
   }
 
-  if (!melhor || empate) return null;
-  return melhor;
+  return Array.from(melhorPorId.values())
+    .sort((a, b) => a.distancia - b.distancia)
+    .map((v) => v.candidato);
 }
 
 async function buscarOuCriarClientePrecy(
@@ -2077,12 +2075,20 @@ async function buscarOuCriarClientePrecy(
     token
   );
   const candidatos = todosBusca.ok && Array.isArray(todosBusca.dados) ? (todosBusca.dados as { id: string; name: string }[]) : [];
-  const parecido = encontrarClienteParecido(nomeBuscado, candidatos);
-  if (parecido) {
+  const parecidos = encontrarClientesParecidos(nomeBuscado, candidatos);
+  if (parecidos.length === 1) {
     return {
       id: null,
       erro: null,
-      pergunta: `Achei "${parecido.name}" já cadastrada, parecido com "${nomeBuscado}" — é dela? Se for, só confirmar; se for outra pessoa, me diga o nome certinho que eu cadastro nova.`,
+      pergunta: `Achei "${parecidos[0].name}" já cadastrada, parecido com "${nomeBuscado}" — é dela? Se for, só confirmar; se for outra pessoa, me diga o nome certinho que eu cadastro nova.`,
+    };
+  }
+  if (parecidos.length > 1) {
+    const lista = parecidos.map((c) => `"${c.name}"`).join(", ");
+    return {
+      id: null,
+      erro: null,
+      pergunta: `"${nomeBuscado}" ficou parecido com mais de uma cliente cadastrada: ${lista}. Qual delas é (ou é outra pessoa mesmo, pra eu cadastrar nova)?`,
     };
   }
 
