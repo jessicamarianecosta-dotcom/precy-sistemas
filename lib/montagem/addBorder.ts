@@ -11,8 +11,32 @@ import { MontagemImportError } from './fileImport'
 import { blurMaskAndRethreshold, closeMaskByRadius, dilateMaskByRadiusAA } from './contourTrace'
 import type { ImportedArt } from './types'
 
-/** Maior lado de trabalho (px) — processa nessa resolução e devolve nela mesma; alta o bastante para manter boa densidade de impressão. */
-const MAX_BORDER_WORKING_LONG_EDGE = 2400
+/**
+ * Maior lado de trabalho final (px) — a borda é devolvida nesta resolução
+ * (alta o bastante para boa densidade de impressão). Ao contrário de antes,
+ * a arte é escalada para esta resolução tanto para CIMA quanto para baixo
+ * (nunca fica "presa" na resolução nativa do arquivo original): sem isso,
+ * uma arte pequena (poucos pixels nativos) processava a borda na própria
+ * resolução baixa do arquivo, e cada pixel de trabalho cobria uma fração
+ * grande de mm — é isso que fazia o anel sair visivelmente serrilhado
+ * mesmo com a suavização abaixo, que só tem o que suavizar dentro da
+ * resolução disponível.
+ */
+const BASE_BORDER_WORKING_LONG_EDGE = 2400
+/**
+ * Fator de supersampling: a máscara e o anel da borda são de fato
+ * calculados numa tela interna `SUPERSAMPLE`× maior que a resolução final
+ * acima, e só depois reduzidos (downsample, com reamostragem de alta
+ * qualidade do navegador) de volta para ela. Isso dá um anti-aliasing
+ * muito mais eficaz que suavizar diretamente na resolução final: cada
+ * pixel final passa a ser a média de várias amostras internas, em vez de
+ * só 1, eliminando o degrau em escada tanto da curva do anel quanto da
+ * borda externa suave (`dilateMaskByRadiusAA`) — que na resolução final
+ * sozinha não tem amostras suficientes para ficar realmente lisa.
+ */
+const SUPERSAMPLE = 2
+/** Teto do lado maior da tela interna supersampleada, para não travar o navegador com imagens já grandes — reduz o fator de supersampling (nunca abaixo de 1×) em vez de simplesmente não supersamplear. */
+const MAX_SUPERSAMPLED_LONG_EDGE = 3600
 const ALPHA_THRESHOLD = 32
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -50,7 +74,9 @@ export async function addBorderToArt(baseArt: ImportedArt, opts: AddBorderOption
   if (opts.widthMm <= 0) return baseArt
 
   const img = await loadImageElement(baseArt.dataUrl)
-  const scale = Math.min(1, MAX_BORDER_WORKING_LONG_EDGE / Math.max(img.naturalWidth, img.naturalHeight))
+  // Escala SEMPRE para a resolução de trabalho final (para cima ou para
+  // baixo) — ver comentário de `BASE_BORDER_WORKING_LONG_EDGE` acima.
+  const scale = BASE_BORDER_WORKING_LONG_EDGE / Math.max(img.naturalWidth, img.naturalHeight)
   const baseW = Math.max(1, Math.round(img.naturalWidth * scale))
   const baseH = Math.max(1, Math.round(img.naturalHeight * scale))
 
@@ -66,46 +92,88 @@ export async function addBorderToArt(baseArt: ImportedArt, opts: AddBorderOption
   const smoothRadiusPx = Math.max(1, borderPx * 0.35)
   const paddingPx = Math.ceil(borderPx + smoothRadiusPx) + 4
 
+  // Dimensões finais (o que este arquivo devolve) — sem supersampling.
   const paddedW = baseW + paddingPx * 2
   const paddedH = baseH + paddingPx * 2
 
-  const canvas = document.createElement('canvas')
-  canvas.width = paddedW
-  canvas.height = paddedH
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new MontagemImportError('Canvas não suportado neste navegador.')
-  ctx.drawImage(img, paddingPx, paddingPx, baseW, baseH)
+  // Fator de supersampling efetivo para esta imagem: reduz (nunca abaixo de
+  // 1×) se o produto ultrapassar o teto de memória/tempo, em vez de
+  // desligar o antialiasing inteiro para imagens grandes.
+  const uncappedSsLongEdge = Math.max(paddedW, paddedH) * SUPERSAMPLE
+  const ss = uncappedSsLongEdge > MAX_SUPERSAMPLED_LONG_EDGE
+    ? Math.max(1, MAX_SUPERSAMPLED_LONG_EDGE / Math.max(paddedW, paddedH))
+    : SUPERSAMPLE
 
-  const imageData = ctx.getImageData(0, 0, paddedW, paddedH)
-  const data = imageData.data
+  const ssW = Math.max(1, Math.round(paddedW * ss))
+  const ssH = Math.max(1, Math.round(paddedH * ss))
+  const ssPaddingPx = paddingPx * ss
+  const ssBaseW = baseW * ss
+  const ssBaseH = baseH * ss
 
-  const mask = new Uint8Array(paddedW * paddedH)
-  for (let p = 0; p < mask.length; p++) mask[p] = data[p * 4 + 3] >= ALPHA_THRESHOLD ? 1 : 0
+  // Tela interna, maior que o resultado final — a arte original é
+  // reamostrada diretamente para esta resolução mais alta (o navegador já
+  // interpola o alfa, o que por si só já dá uma borda de silhueta mais
+  // fiel/sub-pixel que a grade nativa, pequena ou não, da arte original).
+  const ssCanvas = document.createElement('canvas')
+  ssCanvas.width = ssW
+  ssCanvas.height = ssH
+  const ssCtx = ssCanvas.getContext('2d')
+  if (!ssCtx) throw new MontagemImportError('Canvas não suportado neste navegador.')
+  ssCtx.imageSmoothingEnabled = true
+  ssCtx.imageSmoothingQuality = 'high'
+  ssCtx.drawImage(img, ssPaddingPx, ssPaddingPx, ssBaseW, ssBaseH)
+
+  const ssImageData = ssCtx.getImageData(0, 0, ssW, ssH)
+  const ssData = ssImageData.data
+
+  const ssMask = new Uint8Array(ssW * ssH)
+  for (let p = 0; p < ssMask.length; p++) ssMask[p] = ssData[p * 4 + 3] >= ALPHA_THRESHOLD ? 1 : 0
+
+  // Todos os raios abaixo precisam crescer pelo mesmo fator `ss`, já que
+  // estão sendo calculados na tela supersampleada, não na final.
+  const ssBorderPx = borderPx * ss
+  const ssSmoothRadiusPx = smoothRadiusPx * ss
 
   // Suaviza a silhueta (mesma técnica usada na linha de corte, em
   // contourTrace.ts) antes de dilatar — sem isso, o anel da borda copia
   // cada serrilhado de pixel da arte original (pontas de fita, serrilhado
   // de antialiasing) e sai visivelmente mais "áspero" que a própria arte.
   const smoothedMask = blurMaskAndRethreshold(
-    closeMaskByRadius(mask, paddedW, paddedH, smoothRadiusPx),
-    paddedW, paddedH, smoothRadiusPx, 2,
+    closeMaskByRadius(ssMask, ssW, ssH, ssSmoothRadiusPx),
+    ssW, ssH, ssSmoothRadiusPx, 2,
   )
   // Cobertura contínua (0..1) em vez de um corte binário — a ponta externa
-  // do anel ganha uma transição suave de ~1px em vez do degrau em escada
-  // que uma máscara 0/255 sempre produz, mesmo sobre uma silhueta já lisa.
-  const coverage = dilateMaskByRadiusAA(smoothedMask, paddedW, paddedH, borderPx, 1)
+  // do anel ganha uma transição suave em vez do degrau em escada que uma
+  // máscara 0/255 sempre produz, mesmo sobre uma silhueta já lisa. O
+  // feather também cresce com `ss` para continuar cobrindo ~1px na
+  // resolução FINAL depois do downsample abaixo.
+  const coverage = dilateMaskByRadiusAA(smoothedMask, ssW, ssH, ssBorderPx, Math.max(1, ss))
   const { r, g, b } = hexToRgb(opts.color)
 
-  for (let p = 0; p < mask.length; p++) {
+  for (let p = 0; p < ssMask.length; p++) {
     // Nunca sobrescreve um pixel real da arte (máscara ORIGINAL, não a
     // suavizada) — a suavização só decide até onde o anel novo se estende.
-    if (mask[p] === 1) continue
+    if (ssMask[p] === 1) continue
     const cov = coverage[p]
     if (cov <= 0) continue
     const i = p * 4
-    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = Math.round(cov * 255)
+    ssData[i] = r; ssData[i + 1] = g; ssData[i + 2] = b; ssData[i + 3] = Math.round(cov * 255)
   }
-  ctx.putImageData(imageData, 0, 0)
+  ssCtx.putImageData(ssImageData, 0, 0)
+
+  // Reduz (downsample) da tela supersampleada para a resolução final — cada
+  // pixel final passa a ser uma média de várias amostras internas, o que
+  // elimina o degrau em escada tanto da curva do anel quanto da transição
+  // suave da borda externa, de forma consistente na prévia e no arquivo
+  // exportado (ambos partem deste mesmo `dataUrl`).
+  const canvas = document.createElement('canvas')
+  canvas.width = paddedW
+  canvas.height = paddedH
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new MontagemImportError('Canvas não suportado neste navegador.')
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(ssCanvas, 0, 0, ssW, ssH, 0, 0, paddedW, paddedH)
 
   return {
     ...baseArt,

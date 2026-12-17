@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useRef, useState } from 'react'
-import { UploadCloud, FileImage, FileText, RotateCw, RefreshCw, Lock, Unlock, Crop, Sparkles, Loader2, Eraser, Square, Circle } from 'lucide-react'
+import { UploadCloud, FileImage, FileText, RotateCw, RefreshCw, Lock, Unlock, Crop, Sparkles, Loader2, Eraser, Square, Circle, Wand2 } from 'lucide-react'
 import { Toggle } from '@/components/ui/Toggle'
 import { clsx } from 'clsx'
 import {
@@ -40,8 +40,17 @@ export function FileImportPanel() {
   const setBackgroundRemovalRemoveHoles = useMontagemStore((s) => s.setBackgroundRemovalRemoveHoles)
   const upscale = useMontagemStore((s) => s.upscale)
   const setUpscaleFactor = useMontagemStore((s) => s.setUpscaleFactor)
+  const applyAiUpscale = useMontagemStore((s) => s.applyAiUpscale)
+  const aiUpscaleProgress = useMontagemStore((s) => s.aiUpscaleProgress)
   const processing = useMontagemStore((s) => s.loading)
   const processingError = useMontagemStore((s) => s.error)
+  const [aiUpscaleResult, setAiUpscaleResult] = useState<{ beforeW: number; beforeH: number; afterW: number; afterH: number } | null>(null)
+
+  async function handleAiUpscale() {
+    setAiUpscaleResult(null)
+    const result = await applyAiUpscale()
+    if (result) setAiUpscaleResult(result)
+  }
 
   const handleFiles = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return
@@ -375,6 +384,42 @@ export function FileImportPanel() {
           <p className="text-[11px] text-text-muted mt-1.5">
             Aumenta a resolução e a nitidez sem mudar cor, conteúdo ou o tamanho físico de impressão. Clique de novo pra desmarcar.
           </p>
+        </div>
+
+        <div className="rounded-lg border border-border dark:border-border-dark p-3 space-y-2.5">
+          <button
+            onClick={handleAiUpscale}
+            disabled={processing}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold border border-primary text-primary hover:bg-primary-50 dark:hover:bg-primary/10 disabled:opacity-50"
+          >
+            {processing && aiUpscaleProgress ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
+            Ampliar 2× com IA
+          </button>
+          <p className="text-[11px] text-text-muted">
+            Usa uma rede neural (ESRGAN) rodando no seu próprio navegador — grátis, sem enviar a arte para nenhum servidor — para reconstruir detalhes de verdade, não só reamostrar pixels. A arte ampliada substitui a atual, mantendo proporção e transparência. Permanente (não tem como desfazer, só reimportando o arquivo).
+          </p>
+
+          {aiUpscaleProgress && (
+            <div className="space-y-1">
+              <div className="h-1.5 rounded-full bg-stone-200 dark:bg-stone-700 overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{ width: `${aiUpscaleProgress.phase === 'loading-model' && aiUpscaleProgress.pct < 100 ? 8 : aiUpscaleProgress.pct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-text-muted">
+                {aiUpscaleProgress.phase === 'loading-model'
+                  ? 'Carregando modelo de IA (só na primeira vez)…'
+                  : `Ampliando… ${aiUpscaleProgress.pct}%`}
+              </p>
+            </div>
+          )}
+
+          {!aiUpscaleProgress && aiUpscaleResult && (
+            <p className="text-[11px] text-success bg-success-light rounded-lg px-2.5 py-1.5">
+              Pronto: {aiUpscaleResult.beforeW}×{aiUpscaleResult.beforeH}px → {aiUpscaleResult.afterW}×{aiUpscaleResult.afterH}px.
+            </p>
+          )}
         </div>
       </div>
       )}

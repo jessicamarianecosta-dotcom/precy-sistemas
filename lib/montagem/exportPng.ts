@@ -78,6 +78,23 @@ export async function exportPng(
   })
 }
 
+/**
+ * Normaliza um nome digitado pelo usuário para uso seguro em nome de
+ * arquivo: remove acentos, troca espaços por hífen e descarta qualquer
+ * caractere que não seja letra/número/hífen/underscore. Nunca devolve vazio
+ * (cai para `fallback`), para o nome do arquivo nunca ficar só com o
+ * prefixo (`precy-faca-.pdf`).
+ */
+export function sanitizeFileNamePart(raw: string, fallback = 'arte'): string {
+  const normalized = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+  return normalized || fallback
+}
+
 export function downloadBlob(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

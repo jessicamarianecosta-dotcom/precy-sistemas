@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Download, FileDown, Image as ImageIcon, Loader2, Scissors } from 'lucide-react'
 import { clsx } from 'clsx'
 import { useMontagemStore, useMontagemComparison } from '@/lib/montagem/store'
-import { exportPng, downloadBlob } from '@/lib/montagem/exportPng'
+import { exportPng, downloadBlob, sanitizeFileNamePart } from '@/lib/montagem/exportPng'
 import { exportPdf } from '@/lib/montagem/exportPdf'
 import { exportCutContourPdf, exportCutContourSvg } from '@/lib/montagem/exportCutContour'
 import { tightenRollLength, tightenRollWidth } from '@/lib/montagem/packing'
@@ -18,8 +18,11 @@ export function ExportPanel() {
   const folha = useMontagemStore((s) => s.folha)
   const cropMarks = useMontagemStore((s) => s.cropMarks)
   const cutContour = useMontagemStore((s) => s.cutContour)
+  const fileName = useMontagemStore((s) => s.fileName)
+  const setFileName = useMontagemStore((s) => s.setFileName)
   const comparison = useMontagemComparison()
 
+  const safeFileName = sanitizeFileNamePart(fileName)
   const [dpi, setDpi] = useState(300)
   const [background, setBackground] = useState<Background>('white')
   const [includeCutContour, setIncludeCutContour] = useState(true)
@@ -58,7 +61,7 @@ export function ExportPanel() {
       const blob = await exportPng(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, art.dataUrl, {
         dpi, transparentBg: effectiveBackground === 'transparent', cropMarks,
       })
-      downloadBlob(blob, `precy-montagem-${Date.now()}.png`)
+      downloadBlob(blob, `precy-impressao-${safeFileName}.png`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar PNG.')
     } finally {
@@ -73,7 +76,7 @@ export function ExportPanel() {
       exportPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, art.dataUrl, {
         cropMarks, background: effectiveBackground,
         cutContour: includeCutContour ? cutContour : null,
-      }, `precy-montagem-${Date.now()}.pdf`)
+      }, `precy-impressao-${safeFileName}.pdf`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar PDF.')
     } finally {
@@ -85,7 +88,7 @@ export function ExportPanel() {
     if (!exportResult || !cutContour) return
     setBusy('faca-pdf'); setError(null)
     try {
-      exportCutContourPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${Date.now()}.pdf`)
+      exportCutContourPdf(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${safeFileName}.pdf`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar a faca.')
     } finally {
@@ -97,7 +100,7 @@ export function ExportPanel() {
     if (!exportResult || !cutContour) return
     setBusy('faca-svg'); setError(null)
     try {
-      exportCutContourSvg(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${Date.now()}.svg`)
+      exportCutContourSvg(exportResult, exportMarginLeft, exportMarginTop, exportSpacingX, exportSpacingY, cutContour, `precy-faca-${safeFileName}.svg`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao exportar a faca.')
     } finally {
@@ -116,6 +119,20 @@ export function ExportPanel() {
           Modo &ldquo;Peça única&rdquo;: baixa só esta arte (com borda/faca, se ativas), no tamanho dela mesma — sem montar em folha ou bobina.
         </p>
       )}
+
+      <div>
+        <label className="text-xs font-medium text-text-secondary dark:text-stone-400">Nome do arquivo</label>
+        <input
+          type="text"
+          className="input mt-1.5 w-full"
+          value={fileName}
+          onChange={(e) => setFileName(e.target.value)}
+          placeholder="arte"
+        />
+        <p className="text-[11px] text-text-muted mt-1.5">
+          Usado nos arquivos baixados: impressão vira <span className="font-mono">precy-impressao-{safeFileName}</span>, faca vira <span className="font-mono">precy-faca-{safeFileName}</span>.
+        </p>
+      </div>
 
       <div>
         <label className="text-xs font-medium text-text-secondary dark:text-stone-400">Resolução PNG (DPI)</label>
