@@ -1997,19 +1997,93 @@ function mapearStatusPagamento(pagamento: string | null): { payment_status: stri
 
 // Busca um cliente do Precy+ pelo nome (match parcial, case-insensitive); se
 // não achar, cria um cadastro simples só com o nome.
+// Distância de Levenshtein simples (número mínimo de edições pra transformar
+// uma string na outra) — usada só pra achar nome de cliente parecido quando a
+// transcrição erra uma letra (ex.: "Tainás" por "Tainá").
+function distanciaLevenshtein(a: string, b: string): number {
+  const linhas = a.length + 1;
+  const colunas = b.length + 1;
+  const dp: number[][] = Array.from({ length: linhas }, () => new Array(colunas).fill(0));
+  for (let i = 0; i < linhas; i++) dp[i][0] = i;
+  for (let j = 0; j < colunas; j++) dp[0][j] = j;
+  for (let i = 1; i < linhas; i++) {
+    for (let j = 1; j < colunas; j++) {
+      const custo = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + custo);
+    }
+  }
+  return dp[linhas - 1][colunas - 1];
+}
+
+// Acha, entre clientes já cadastrados, um nome bem parecido com o que foi
+// dito/digitado (tolera erro pequeno de transcrição: letra trocada, "s" a
+// mais/a menos, acento). Compara contra o nome completo e contra cada parte
+// dele (porque normalmente só o primeiro nome é dito). Só devolve candidato
+// se a distância for pequena E não houver empate com outro candidato — na
+// dúvida, não devolve nada (não decide sozinho).
+function encontrarClienteParecido(
+  nomeBuscado: string,
+  candidatos: { id: string; name: string }[]
+): { id: string; name: string } | null {
+  const alvo = normalizar(nomeBuscado.trim());
+  if (!alvo) return null;
+
+  let melhor: { id: string; name: string } | null = null;
+  let melhorDistancia = Infinity;
+  let empate = false;
+
+  for (const candidato of candidatos) {
+    const partes = [normalizar(candidato.name), ...normalizar(candidato.name).split(/\s+/)];
+    for (const parte of partes) {
+      if (!parte) continue;
+      const distancia = distanciaLevenshtein(alvo, parte);
+      const toleravel = Math.max(1, Math.round(Math.min(alvo.length, parte.length) / 4));
+      if (distancia > toleravel) continue;
+      if (distancia < melhorDistancia) {
+        melhorDistancia = distancia;
+        melhor = candidato;
+        empate = false;
+      } else if (distancia === melhorDistancia && melhor && melhor.id !== candidato.id) {
+        empate = true;
+      }
+    }
+  }
+
+  if (!melhor || empate) return null;
+  return melhor;
+}
+
 async function buscarOuCriarClientePrecy(
   token: string,
   nomeBuscado: string
-): Promise<{ id: string | null; erro: string | null }> {
+): Promise<{ id: string | null; erro: string | null; pergunta: string | null }> {
   const busca = await chamarRestPrecy(
     "customers",
     `?company_id=eq.${PRECY_COMPANY_ID}&name=ilike.*${encodeURIComponent(nomeBuscado)}*&select=id,name&limit=5`,
     token
   );
-  if (!busca.ok) return { id: null, erro: `Erro ao buscar cliente no Precy+: ${busca.erro}` };
+  if (!busca.ok) return { id: null, erro: `Erro ao buscar cliente no Precy+: ${busca.erro}`, pergunta: null };
 
   if (Array.isArray(busca.dados) && busca.dados.length > 0) {
-    return { id: busca.dados[0].id, erro: null };
+    return { id: busca.dados[0].id, erro: null, pergunta: null };
+  }
+
+  // Não achou por substring exata — antes de cadastrar cliente nova, confere
+  // se não é só erro de transcrição de alguém já cadastrada (nunca cria sem
+  // perguntar quando há um cadastro parecido).
+  const todosBusca = await chamarRestPrecy(
+    "customers",
+    `?company_id=eq.${PRECY_COMPANY_ID}&select=id,name&limit=1000`,
+    token
+  );
+  const candidatos = todosBusca.ok && Array.isArray(todosBusca.dados) ? (todosBusca.dados as { id: string; name: string }[]) : [];
+  const parecido = encontrarClienteParecido(nomeBuscado, candidatos);
+  if (parecido) {
+    return {
+      id: null,
+      erro: null,
+      pergunta: `Achei "${parecido.name}" já cadastrada, parecido com "${nomeBuscado}" — é dela? Se for, só confirmar; se for outra pessoa, me diga o nome certinho que eu cadastro nova.`,
+    };
   }
 
   const criacao = await chamarRestPrecy("customers", "", token, {
@@ -2017,10 +2091,10 @@ async function buscarOuCriarClientePrecy(
     headers: { Prefer: "return=representation" },
     body: JSON.stringify({ company_id: PRECY_COMPANY_ID, name: nomeBuscado }),
   });
-  if (!criacao.ok) return { id: null, erro: `Erro ao cadastrar cliente no Precy+: ${criacao.erro}` };
+  if (!criacao.ok) return { id: null, erro: `Erro ao cadastrar cliente no Precy+: ${criacao.erro}`, pergunta: null };
 
   const criado = Array.isArray(criacao.dados) ? criacao.dados[0] : criacao.dados;
-  return { id: criado?.id ?? null, erro: null };
+  return { id: criado?.id ?? null, erro: null, pergunta: null };
 }
 
 function capitalizarFrase(s: string): string {
@@ -2398,7 +2472,11 @@ async function handleCriarPedidoBolha(body: any, token: string) {
     });
   }
 
-  const { id: clienteId, erro: erroCliente } = await buscarOuCriarClientePrecy(token, pedido.cliente_nome);
+  const { id: clienteId, erro: erroCliente, pergunta: perguntaCliente } = await buscarOuCriarClientePrecy(token, pedido.cliente_nome);
+  if (perguntaCliente) {
+    await registrarComandoBolha({ texto, tipo: "pedido", resposta: perguntaCliente });
+    return jsonResponse({ ok: true, resposta: perguntaCliente });
+  }
   if (!clienteId) {
     return jsonResponse({ erro: erroCliente || "Erro ao localizar/cadastrar cliente no Precy+." }, 500);
   }
@@ -2691,7 +2769,11 @@ async function criarOrcamentoBolha(texto: string, token: string) {
     });
   }
 
-  const { id: clienteId, erro: erroCliente } = await buscarOuCriarClientePrecy(token, pedido.cliente_nome);
+  const { id: clienteId, erro: erroCliente, pergunta: perguntaCliente } = await buscarOuCriarClientePrecy(token, pedido.cliente_nome);
+  if (perguntaCliente) {
+    await registrarComandoBolha({ texto, tipo: "orcamento", resposta: perguntaCliente });
+    return jsonResponse({ ok: true, resposta: perguntaCliente });
+  }
   if (!clienteId) {
     return jsonResponse({ erro: erroCliente || "Erro ao localizar/cadastrar cliente no Precy+." }, 500);
   }
@@ -3130,8 +3212,14 @@ async function buscarUltimaAcaoFinanceiraExecutada(): Promise<{ id: string; acao
 // coisa, ex. confirmar um pedido).
 const FINANCEIRO_PALAVRAS_REGEX =
   /\bpagou\b|\bpagament|\brecebeu\b|\breceb[ie]|\bdespesa\b|\bgastei\b|\bgasto\b|\bdivida\b|\bdeve\b|\bdevendo\b|quem (ta |esta )?devendo|quanto entrou|quanto recebi|quanto (ela|ele) deve/;
+// "confirmo"/"confirmado"/"confirmando" etc. — \bconfirma\b sozinho NUNCA
+// batia com "confirmo" (letra final diferente), por isso ela falava
+// "confirmo" e nada acontecia. \bconfirm\w*\b cobre qualquer flexão.
+// "sim"/"pode"/"isso" soltos só entram aqui porque isso só conta como
+// financeiro se já existir ação pendente (checado logo abaixo) — não é
+// risco de disparar à toa numa frase qualquer sem confirmação em aberto.
 const FINANCEIRO_CONFIRMA_CANCELA_DESFAZ_REGEX =
-  /\bconfirma(do)?\b|\bpode confirmar\b|\bisso mesmo\b|\bmanda ver\b|\bcancela\b|\bnao confirma\b|\bdeixa pra la\b|\besquece (isso|essa)\b|\bdesfaz|\bdesfazer|\bestorna|\bestornar\b/;
+  /\bconfirm\w*\b|\bpode confirmar\b|\bisso mesmo\b|\bmanda ver\b|\bsim\b|\bpode\b|\bisso\b|\bcancela\b|\bnao\b|\bdeixa pra la\b|\besquece (isso|essa)\b|\bdesfaz|\bdesfazer|\bestorna|\bestornar\b/;
 
 async function pareceComandoFinanceiro(texto: string): Promise<boolean> {
   const t = normalizar(texto);
@@ -3146,8 +3234,12 @@ async function handleFinanceiroBolha(body: any, token: string, userId: string | 
   if (!texto) return jsonResponse({ erro: "Texto do comando é obrigatório." }, 400);
 
   const textoNormalizado = normalizar(texto);
-  const ehConfirmacao = /\bconfirma(do)?\b|\bpode confirmar\b|\bisso mesmo\b|\bmanda ver\b/.test(textoNormalizado);
-  const ehCancelamento = /\bcancela\b|\bnao confirma\b|\bdeixa pra la\b|\besquece (isso|essa)\b/.test(textoNormalizado);
+  // Cancelamento tem prioridade: "não confirma" tem que cancelar, não
+  // confirmar (senão a palavra "confirma" ali dentro confundiria os dois).
+  const ehCancelamento = /\bcancela\b|\bnao\b|\bdeixa pra la\b|\besquece (isso|essa)\b/.test(textoNormalizado);
+  const ehConfirmacao =
+    !ehCancelamento &&
+    /\bconfirm\w*\b|\bpode confirmar\b|\bisso mesmo\b|\bmanda ver\b|\bsim\b|\bpode\b|\bisso\b/.test(textoNormalizado);
   const ehDesfazer = /\bdesfaz|\bdesfazer|\bestorna|\bestornar\b/.test(textoNormalizado);
 
   // ----- Confirmação/cancelamento de uma ação que já estava esperando -----
@@ -3205,7 +3297,7 @@ async function prepararDespesaPendente(texto: string, comando: ComandoFinanceiro
     descricao,
     forma_pagamento: formaPagamentoValida(comando.forma_pagamento),
   });
-  return jsonResponse({ ok: true, resposta: resumo });
+  return jsonResponse({ ok: true, resposta: resumo, aguardando_confirmacao: true });
 }
 
 async function prepararPagamentoPendente(texto: string, comando: ComandoFinanceiroExtraido, token: string) {
@@ -3258,7 +3350,7 @@ async function prepararPagamentoPendente(texto: string, comando: ComandoFinancei
       valor,
       forma_pagamento: forma,
     });
-    return jsonResponse({ ok: true, resposta: resumo });
+    return jsonResponse({ ok: true, resposta: resumo, aguardando_confirmacao: true });
   }
 
   // ----- Sem pedido indicado: distribui entre os pedidos em aberto -----
@@ -3275,7 +3367,7 @@ async function prepararPagamentoPendente(texto: string, comando: ComandoFinancei
       valor,
       forma_pagamento: forma,
     });
-    return jsonResponse({ ok: true, resposta: resumo });
+    return jsonResponse({ ok: true, resposta: resumo, aguardando_confirmacao: true });
   }
 
   const { linhas, aplicado, credito } = formatarPlanoDistribuicao(pedidosAbertos, valor);
@@ -3290,7 +3382,7 @@ async function prepararPagamentoPendente(texto: string, comando: ComandoFinancei
     valor,
     forma_pagamento: forma,
   });
-  return jsonResponse({ ok: true, resposta: resumo });
+  return jsonResponse({ ok: true, resposta: resumo, aguardando_confirmacao: true });
 }
 
 async function executarAcaoFinanceiraPendente(
