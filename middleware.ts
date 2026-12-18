@@ -137,13 +137,6 @@ export async function middleware(req: NextRequest) {
     return res
   }
 
-  /* ── Rota temporária de uso único (migração de fotos LumiLife): tem seu
-     próprio token (BULK_UPLOAD_SECRET), não usa sessão — ver rota.
-     Remover esta exceção junto com a rota após a tarefa. ── */
-  if (pathname.startsWith('/api/admin/photo-bulk-upload')) {
-    return res
-  }
-
   /* ── Páginas legais públicas ── */
   const isPublic = PUBLIC.some(r => r === pathname || (r !== '/' && pathname.startsWith(r + '/')))
   if (isPublic) {
