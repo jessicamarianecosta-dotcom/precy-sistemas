@@ -1920,9 +1920,39 @@ function formatarReais(valor: number): string {
 // preço simples por unidade (comportamento antigo, ainda correto nesse caso).
 type NivelPreco = { quantidade: number; valorTotal: number };
 
-function extrairNiveisPreco(produto: Produto): NivelPreco[] {
+// Tenta ler uma tabela cruzada "tamanho × quantidade" (ex: "Medidas —
+// 50un / 100un / 200un: 3x3: R$ 18,00 / R$ 22,00 / R$ 30,00; 5x5: R$ 22,00
+// / R$ 28,00 / R$ 35,00") — a lista de quantidades aparece UMA vez no
+// cabeçalho e cada tamanho tem sua própria linha de preços, na mesma ordem.
+// Só funciona quando o texto dela cita o tamanho (ex: "5x5"); sem isso não
+// dá pra saber qual linha usar, então devolve [].
+function extrairNiveisPrecoTabela(textoCompleto: string, textoComando: string): NivelPreco[] {
+  const cabecalho = /((?:\d+\s*un\s*\/\s*){1,}\d+\s*un)\s*:/i.exec(textoCompleto);
+  if (!cabecalho) return [];
+  const quantidades = [...cabecalho[1].matchAll(/(\d+)\s*un/gi)].map((m) => parseInt(m[1], 10));
+  if (quantidades.length < 2) return [];
+
+  const tamanho = /(\d+)\s*x\s*(\d+)/i.exec(textoComando);
+  if (!tamanho) return [];
+  const rotulo = `${tamanho[1]}x${tamanho[2]}`;
+
+  const linha = new RegExp(`\\b${rotulo}\\s*:\\s*([^;]+)`, "i").exec(textoCompleto);
+  if (!linha) return [];
+
+  const precos = [...linha[1].matchAll(/R\$\s*([\d.]+,\d{2}|\d+)/g)].map((m) =>
+    parseFloat(m[1].replace(/\./g, "").replace(",", "."))
+  );
+  if (precos.length !== quantidades.length) return [];
+
+  return quantidades.map((quantidade, i) => ({ quantidade, valorTotal: precos[i] }));
+}
+
+function extrairNiveisPreco(produto: Produto, textoComando: string): NivelPreco[] {
   const textoCompleto = [produto.preco, produto.variacoes, produto.opcoes].filter(Boolean).join(" | ");
   if (!textoCompleto) return [];
+
+  const daTabela = extrairNiveisPrecoTabela(textoCompleto, textoComando);
+  if (daTabela.length > 0) return daTabela;
 
   const regex = /(\d+)\s*(?:un\.?|unid(?:ades)?|pe[çc]as?)\s*(?:de|:|-|–)?\s*R\$\s*([\d.]+,\d{2}|\d+)/gi;
   const niveis: NivelPreco[] = [];
@@ -1969,7 +1999,7 @@ function montarBlocoPrecoVariacao(texto: string, produtosAtivos: Produto[], modo
   const [produto] = selecionarPorPalavras(texto, candidatos, 1);
   if (!produto) return "";
 
-  const niveis = extrairNiveisPreco(produto);
+  const niveis = extrairNiveisPreco(produto, texto);
   if (niveis.length === 0) return "";
 
   const nivel = buscarNivelExato(niveis, quantidade);
@@ -2425,7 +2455,7 @@ async function handleCriarPedidoBolha(body: any, token: string) {
         // Primeiro tenta achar a VARIAÇÃO EXATA (produto + quantidade) nos
         // níveis de preço por lote cadastrados (ex: "100un de R$35,00") —
         // esse valor já é o TOTAL, nunca multiplica de novo pela quantidade.
-        const niveis = extrairNiveisPreco(produtoAssistente);
+        const niveis = extrairNiveisPreco(produtoAssistente, termoBusca);
         if (niveis.length > 0) {
           const nivel = buscarNivelExato(niveis, quantidade);
           if (!nivel) {
@@ -2727,7 +2757,7 @@ async function criarOrcamentoBolha(texto: string, token: string) {
     if (!valorFaladoPrevalece) {
       const [produtoAssistente] = selecionarPorPalavras(termoBusca, produtosAtivos, 1);
       if (produtoAssistente) {
-        const niveis = extrairNiveisPreco(produtoAssistente);
+        const niveis = extrairNiveisPreco(produtoAssistente, termoBusca);
         if (niveis.length > 0) {
           const nivel = buscarNivelExato(niveis, quantidade);
           if (!nivel) {
