@@ -26,6 +26,7 @@ import { FinanceToolbar } from '@/components/finance/FinanceToolbar'
 import type { FinanceFilterOption, FinanceFilterGroup } from '@/components/finance/FinanceFilterSelect'
 import { buildScheduleForecast } from '@/lib/orders/scheduleForecast'
 import { ContasAReceberPanel } from '@/components/finance/ContasAReceberPanel'
+import { UnmatchedPaymentsQueue } from '@/components/finance/UnmatchedPaymentsQueue'
 import { ReceberClienteModal } from '@/components/finance/ReceberClienteModal'
 
 /* ─── Types ─── */
@@ -916,6 +917,8 @@ export default function FinanceiroPage() {
             </div>
           </div>
         </div>
+
+        <UnmatchedPaymentsQueue />
 
         {/* ── CONTAS A RECEBER (pedidos com recebimento futuro/pendente) ── */}
         <div className="flex justify-end">

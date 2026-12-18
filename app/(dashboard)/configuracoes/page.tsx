@@ -21,6 +21,7 @@ import { useRouter } from 'next/navigation'
 import { useSubscription } from '@/hooks/useSubscription'
 import { getProductDisplayName } from '@/lib/branding/productName'
 import { AppearanceSettingsCard } from '@/components/settings/AppearanceSettingsCard'
+import { BillingAutomationCard } from '@/components/settings/BillingAutomationCard'
 import { formatCep, formatCpfCnpj, onlyDigits } from '@/lib/utils/mask'
 import { useCepLookup } from '@/hooks/useCepLookup'
 import { PIX_TYPE_OPTIONS, type PixType } from '@/lib/company/pix'
@@ -958,6 +959,8 @@ export default function ConfiguracoesPage() {
             </div>
           </form>
         )}
+
+        {tab === 'empresa' && <BillingAutomationCard />}
 
         {/* ══ TAB: CUSTOS FIXOS ═══════════════════════════════════ */}
         {tab === 'financeiro' && (

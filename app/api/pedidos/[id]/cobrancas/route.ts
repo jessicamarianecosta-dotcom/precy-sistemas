@@ -3,19 +3,20 @@ import { createServerComponentClient } from '@supabase/auth-helpers-nextjs'
 import { cookies } from 'next/headers'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { resolveCompanyIdForUser } from '@/lib/supabase/pgHelpers'
-import { buildChargePixSnapshot } from '@/lib/orders/chargePix'
-import { sanitizeTxid } from '@/lib/pix/brcode'
 import { computeChargeDisplay } from '@/lib/orders/charges'
+import { triggerChargeWhatsappAutoSend } from '@/lib/billing/whatsappAutoSend'
 
 /**
  * GET  /api/pedidos/[id]/cobrancas  — lista cobranças do pedido (mais recente primeiro).
  * POST /api/pedidos/[id]/cobrancas  — cria uma cobrança para o saldo em aberto do pedido.
  *
- * Reaproveita (nunca duplica): se já existir uma cobrança "ativa" para
- * este pedido, ela é atualizada (valor/vencimento/observações) e
- * reaproveitada — mesmo link e mesmo PDF público de antes — em vez de
- * criar uma nova linha. Isso evita links/cobranças duplicadas quando o
- * usuário clica "Gerar cobrança" mais de uma vez para o mesmo pedido.
+ * Reaproveita (nunca duplica): quem cria/atualiza a cobrança de fato é a
+ * função SQL generate_order_charge (migration 125) — mesmo gerador usado
+ * pela bolha da Lumi ao gerar cobrança por comando de voz/texto, pra não
+ * ter duas implementações da mesma regra. Se já existir uma cobrança
+ * "ativa" para este pedido, ela é atualizada (valor/vencimento/observações)
+ * e reaproveitada — mesmo link e mesmo PDF público de antes — em vez de
+ * criar uma nova linha.
  */
 
 async function requireCompany() {
@@ -83,87 +84,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'Pedido não encontrado' }, { status: 404 })
   }
 
-  const { data: company, error: companyError } = await db
-    .from('companies')
-    .select('id, name, pix_type, pix_key, pix_label, city')
-    .eq('id', companyId)
-    .maybeSingle()
-  if (companyError || !company) {
-    return NextResponse.json({ error: 'Empresa não encontrada' }, { status: 404 })
-  }
-
-  let pixSnapshot
-  try {
-    pixSnapshot = buildChargePixSnapshot(company)
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 400 })
-  }
-
   const { data: paymentsRaw } = await db
     .from('payment_history')
     .select('amount')
     .eq('order_id', orderId)
     .eq('company_id', companyId)
   const received = (paymentsRaw ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0)
-  const balance = Math.round((Number(order.total) - received) * 100) / 100
 
-  if (balance <= 0) {
-    return NextResponse.json({ error: 'Este pedido já está quitado — não há saldo pendente para cobrar.' }, { status: 400 })
-  }
-  if (amount > balance + 0.01) {
-    return NextResponse.json({ error: `Valor da cobrança não pode ser maior que o saldo pendente (${balance.toFixed(2)}).` }, { status: 400 })
-  }
-
-  // Reaproveita a cobrança ativa mais recente deste pedido, se existir.
-  const { data: existing } = await db
-    .from('order_charges')
-    .select('*')
-    .eq('order_id', orderId)
-    .eq('company_id', companyId)
-    .eq('status', 'ativa')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  let charge
-  if (existing) {
-    const { data: updated, error: updateError } = await db
-      .from('order_charges')
-      .update({
-        amount,
-        due_date: dueDate,
-        notes,
-        pix_type: pixSnapshot.pix_type,
-        pix_key: pixSnapshot.pix_key,
-        pix_label: pixSnapshot.pix_label,
-      })
-      .eq('id', existing.id)
-      .select('*')
-      .single()
-    if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 })
-    charge = updated
-  } else {
-    const txid = sanitizeTxid(order.order_number || orderId)
-    const { data: created, error: insertError } = await db
-      .from('order_charges')
-      .insert({
-        company_id: companyId,
-        order_id: orderId,
-        customer_id: order.customer_id,
-        amount,
-        due_date: dueDate,
-        notes,
-        pix_type: pixSnapshot.pix_type,
-        pix_key: pixSnapshot.pix_key,
-        pix_label: pixSnapshot.pix_label,
-        pix_txid: txid,
-        created_by: userId,
-      })
-      .select('*')
-      .single()
-    if (insertError) return NextResponse.json({ error: insertError.message }, { status: 500 })
-    charge = created
-  }
+  const { data: charge, error: rpcError } = await db.rpc('generate_order_charge', {
+    p_order_id: orderId,
+    p_company_id: companyId,
+    p_amount: amount,
+    p_due_date: dueDate,
+    p_notes: notes,
+    p_created_by: userId,
+  })
+  if (rpcError) return NextResponse.json({ error: rpcError.message }, { status: 400 })
 
   const display = computeChargeDisplay({
     chargeAmount: Number(charge.amount),
@@ -173,6 +109,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     orderReceived: received,
     orderStatus: order.status,
   })
+
+  // Melhor esforço, nunca derruba a resposta: envio automático pela API
+  // oficial do WhatsApp só dispara se a empresa tiver ligado essa
+  // integração em Configurações (desligada por padrão — ver migration 125).
+  triggerChargeWhatsappAutoSend({
+    companyId,
+    chargeId: charge.id,
+    customerName: order.customers?.name ?? null,
+    customerPhone: order.customers?.phone ?? null,
+    orderNumber: order.order_number ?? null,
+    amountDue: Number(charge.amount),
+    dueDate: charge.due_date,
+    publicUrl: `/loja/cobranca/${charge.public_token}`,
+  }).catch(() => {})
 
   return NextResponse.json({
     charge,
