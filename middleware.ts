@@ -321,12 +321,19 @@ export async function middleware(req: NextRequest) {
 
   const isProOnlyRoute = PRO_ONLY_ROUTES.some(r => pathname === r || pathname.startsWith(r + '/'))
   if (isProOnlyRoute && !hasProAccess) {
-    if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Este recurso é exclusivo do Plano PRO' }, { status: 403 })
+    /* Conteúdo: pedido direto da Jéssica (19/12/2026) — libera só para
+       ADMIN_EMAIL, só nesta rota (mesma comparação literal de e-mail do
+       Painel admin acima). NÃO libera as outras PRO_ONLY_ROUTES
+       (ex.: /financeiro-avancado) — isso não foi pedido. */
+    const isConteudoAdminBypass = /^\/conteudo(\/|$)/.test(pathname) && session.user.email === ADMIN_EMAIL
+    if (!isConteudoAdminBypass) {
+      if (pathname.startsWith('/api/')) {
+        return NextResponse.json({ error: 'Este recurso é exclusivo do Plano PRO' }, { status: 403 })
+      }
+      const url = new URL(UPGRADE_ROUTE, req.url)
+      url.searchParams.set('from', pathname)
+      return NextResponse.redirect(url)
     }
-    const url = new URL(UPGRADE_ROUTE, req.url)
-    url.searchParams.set('from', pathname)
-    return NextResponse.redirect(url)
   }
 
   /* ── Feedback: exige assinatura paga (Basic ou PRO); trial fica de fora ── */
