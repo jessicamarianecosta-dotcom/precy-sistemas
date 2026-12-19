@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Package, Boxes, ShoppingCart,
   Users, FileText, DollarSign, Settings, Calculator,
   ChevronLeft, ChevronRight, Lock, LogOut, Moon, Sun, CalendarDays, BarChart2, Crown, TrendingUp, Truck, Store,
-  MessageSquare, FileStack, Layers, ListChecks, Ruler, Receipt,
+  MessageSquare, FileStack, Layers, ListChecks, Ruler, Receipt, BookOpen,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { createClient } from '@/lib/supabase/client'
@@ -215,6 +215,17 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
                   <NavLink href="/montagem-studio" icon={Ruler} label="Montagem" />
                 </li>
               )}
+              {/* Conteúdo: pedido direto da Jéssica (19/12/2026) — liberado
+                  literalmente só para ADMIN_EMAIL, mesmo padrão de Montagem/
+                  Assinantes acima. A estrutura da página já existia pronta
+                  (app/(dashboard)/conteudo), só estava presa no "Em breve"
+                  e bloqueada por PRO_ONLY_ROUTES em middleware.ts (também
+                  com bypass só pra este e-mail, só nesta rota). */}
+              {group.title === 'Negócio' && isAdmin && (
+                <li>
+                  <NavLink href="/conteudo" icon={BookOpen} label="Conteúdo" />
+                </li>
+              )}
               {group.title === 'Sistema' && isAdmin && (
                 <li>
                   <NavLink href="/admin/assinantes" icon={Users} label="Assinantes" />
@@ -231,7 +242,7 @@ function SidebarInner({ collapsed, onClose }: { collapsed: boolean; onClose?: ()
               Em breve
             </p>
             <div className="space-y-0.5 opacity-60">
-              {comingSoon.map(item => (
+              {comingSoon.filter(item => !(isAdmin && item === 'Conteúdo')).map(item => (
                 <div key={item} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-text-muted dark:text-stone-500 cursor-not-allowed">
                   <Lock size={15} />
                   <span className="truncate">{item}</span>
