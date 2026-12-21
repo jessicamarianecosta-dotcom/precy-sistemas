@@ -25,6 +25,8 @@ export async function resolveCompanyIdForUser(userId: string): Promise<string | 
   if (ownedError) throw new Error(ownedError.message)
   if (owned?.id) return owned.id
 
+  console.error('[resolveCompanyIdForUser] sem companies.user_id para', userId)
+
   const { data: membership, error: membershipError } = await (supabaseAdmin as any)
     .from('company_members')
     .select('company_id')
@@ -34,7 +36,10 @@ export async function resolveCompanyIdForUser(userId: string): Promise<string | 
     .maybeSingle()
 
   if (membershipError) throw new Error(membershipError.message)
-  if (!membership?.company_id) return null
+  if (!membership?.company_id) {
+    console.error('[resolveCompanyIdForUser] sem company_members ativo para', userId)
+    return null
+  }
 
   const { data: hasProAccess, error: proAccessError } = await (supabaseAdmin as any)
     .rpc('company_has_pro_access', { p_company_id: membership.company_id })

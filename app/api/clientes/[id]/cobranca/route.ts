@@ -33,7 +33,10 @@ async function requireCompany() {
   if (!user) return { error: NextResponse.json({ error: 'Não autenticado' }, { status: 401 }) }
 
   const companyId = await resolveCompanyIdForUser(user.id)
-  if (!companyId) return { error: NextResponse.json({ error: 'Empresa não encontrada para este usuário' }, { status: 404 }) }
+  if (!companyId) {
+    console.error('[clientes/cobranca] Empresa não encontrada para user', user.id, user.email)
+    return { error: NextResponse.json({ error: 'Empresa não encontrada para este usuário' }, { status: 404 }) }
+  }
 
   return { userId: user.id, companyId }
 }
