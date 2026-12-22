@@ -75,7 +75,7 @@ import { ptBR } from 'date-fns/locale'
 import { formatCurrency as fmtGlobal } from '@/lib/utils/format'
 import { onlyDigits } from '@/lib/utils/mask'
 import { useSubscription } from '@/hooks/useSubscription'
-import { recalcOrderPaymentStatus, recalcCustomerTotalPurchases, registerSchedulePayment, syncOrderPaymentSchedule } from '@/lib/orders/recalc'
+import { recalcOrderPaymentStatus, recalcCustomerTotalPurchases, registerSchedulePayment, syncOrderPaymentSchedule, orderReceivableTotal } from '@/lib/orders/recalc'
 import { PdfExportMenu, type PdfMode } from '@/components/orders/PdfExportMenu'
 import { WhatsAppNotifyButton } from '@/components/orders/WhatsAppNotifyButton'
 import {
@@ -598,6 +598,8 @@ function PedidosPage() {
         payment_method: string
         card_brand: string | null
         card_fee_percent: number | null
+        fee_type: 'percentual' | 'fixo' | null
+        fee_amount: number | null
         boleto_number: string | null
         notes: string | null
         status: string
@@ -619,11 +621,14 @@ function PedidosPage() {
     const todayStr = format(new Date(), 'yyyy-MM-dd')
 
     if (method === 'cartao_credito') {
+      const feeType = first.fee_type === 'fixo' ? 'fixo' : 'percentual'
       setFinanceForm(f => ({
         ...f,
         cardBrand: first.card_brand || '',
         cardInstallments: paymentSchedule.length,
+        cardFeeType: feeType,
         cardFeePercent: Number(first.card_fee_percent) || 0,
+        cardFeeFixed: Number(first.fee_amount) || 0,
         cardFirstReceiptDate: first.due_date,
       }))
     } else if (method === 'crediario') {
@@ -1105,7 +1110,7 @@ function PedidosPage() {
         // próximo recebimento ser registrado/editado/excluído.
         const currentOrder = (orders ?? []).find((o: any) => o.id === editingId)
         orderNumber = currentOrder?.order_number ?? null
-        await recalcOrderPaymentStatus(supabase, editingId, companyId!, payload.total, currentOrder?.paid_at ?? null)
+        await recalcOrderPaymentStatus(supabase, editingId, companyId!, orderReceivableTotal(payload.total, paymentSchedule), currentOrder?.paid_at ?? null)
       } else {
         // PIX: snapshot do que está configurado em Empresa agora — gravado só
         // na criação do pedido, nunca reescrito numa edição futura.
@@ -1145,7 +1150,9 @@ function PedidosPage() {
         dueDate:                financeForm.dueDate,
         cardBrand:              financeForm.cardBrand,
         cardInstallments:       financeForm.cardInstallments,
+        cardFeeType:            financeForm.cardFeeType,
         cardFeePercent:         financeForm.cardFeePercent,
+        cardFeeFixed:           financeForm.cardFeeFixed,
         cardFirstReceiptDate:   financeForm.cardFirstReceiptDate,
         boletoNumber:           financeForm.boletoNumber,
         notes:                   financeForm.notes,
@@ -1238,7 +1245,7 @@ function PedidosPage() {
       if (!orderRecord) throw new Error('Pedido não encontrado')
 
       const amount = Number(paymentData.amount)
-      const orderTotalValue = Number(orderRecord.total)
+      const orderTotalValue = orderReceivableTotal(Number(orderRecord.total), paymentSchedule)
 
       /* Buscar histórico atual para calcular total já recebido */
       const { data: existingHistory } = await (supabase.from('payment_history') as any)
@@ -1357,7 +1364,7 @@ function PedidosPage() {
       if (!orderRecord) throw new Error('Pedido não encontrado')
 
       const amount = Number(paymentData.amount)
-      const orderTotalValue = Number(orderRecord.total)
+      const orderTotalValue = orderReceivableTotal(Number(orderRecord.total), paymentSchedule)
 
       /* Saldo já recebido, excluindo o próprio pagamento em edição */
       const { data: existingHistory } = await (supabase.from('payment_history') as any)
@@ -1441,7 +1448,7 @@ function PedidosPage() {
       if (rpcError) throw new Error(`Erro ao excluir recebimento: ${rpcError.message}`)
 
       /* 3. Recalcular payment_status/paid_at e total_purchases */
-      await recalcOrderPaymentStatus(supabase, editingId, companyId, Number(orderRecord.total), orderRecord.paid_at ?? null)
+      await recalcOrderPaymentStatus(supabase, editingId, companyId, orderReceivableTotal(Number(orderRecord.total), paymentSchedule), orderRecord.paid_at ?? null)
       if (orderRecord.customer_id) {
         await recalcCustomerTotalPurchases(supabase, orderRecord.customer_id, companyId)
       }
