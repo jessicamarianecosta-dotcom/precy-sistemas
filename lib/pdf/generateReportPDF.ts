@@ -30,9 +30,9 @@ interface ReportData {
 
 /* ── Componentes HTML ── */
 function kpiGrid(items: {label:string;value:string;sub?:string;color?:string}[]) {
-  return `<div style="display:grid;grid-template-columns:repeat(${Math.min(items.length,4)},1fr);gap:12px;margin-bottom:20px;">
+  return `<div class="kpi-grid" style="display:grid;grid-template-columns:repeat(${Math.min(items.length,4)},1fr);gap:12px;margin-bottom:20px;">
     ${items.map(k=>`
-      <div style="border:1px solid #e8e5e0;border-radius:10px;padding:14px 16px;background:#fff;">
+      <div class="kpi-card" style="border:1px solid #e8e5e0;border-radius:10px;padding:14px 16px;background:#fff;">
         <p style="font-size:9px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#bbb;margin:0 0 4px;">${X(k.label)}</p>
         <p style="font-size:20px;font-weight:700;color:${k.color||'#1a1208'};margin:0 0 2px;">${k.value}</p>
         ${k.sub?`<p style="font-size:10px;color:#aaa;margin:0;">${X(k.sub)}</p>`:''}
@@ -41,7 +41,7 @@ function kpiGrid(items: {label:string;value:string;sub?:string;color?:string}[])
 }
 
 function sectionHeader(title: string) {
-  return `<div style="display:flex;align-items:center;gap:10px;margin:22px 0 10px;">
+  return `<div class="section-header" style="display:flex;align-items:center;gap:10px;margin:22px 0 10px;">
     <span style="font-size:12px;font-weight:700;color:#1a1208;">${X(title)}</span>
     <div style="flex:1;height:1px;background:#e8e5e0;"></div>
   </div>`
@@ -50,8 +50,8 @@ function sectionHeader(title: string) {
 function barChart(rows:{label:string;value:number;color:string}[], fmt:(v:number)=>string=R) {
   if(!rows.length) return '<p style="color:#bbb;font-size:11px;font-style:italic;padding:8px 0;">Sem dados no período.</p>'
   const max = Math.max(...rows.map(r=>r.value), 1)
-  return `<div style="margin-bottom:16px;">${rows.map(r=>`
-    <div style="display:table;width:100%;margin-bottom:7px;">
+  return `<div class="chart-wrap">${rows.map(r=>`
+    <div class="chart-row" style="display:table;width:100%;margin-bottom:7px;">
       <div style="display:table-cell;width:130px;font-size:10.5px;color:#666;text-align:right;padding-right:10px;vertical-align:middle;">${X(r.label)}</div>
       <div style="display:table-cell;vertical-align:middle;">
         <div style="height:14px;border-radius:4px;background:${r.color};width:${Math.max(2,(r.value/max)*65)}%;min-width:3px;display:inline-block;"></div>
@@ -416,7 +416,7 @@ export function generateClientReportPDF(data: ClientReportData) {
       html,body{background:#fff;}
       .no-print{display:none!important;}
       .page{margin:0!important;box-shadow:none!important;width:100%!important;}
-      tr,div{page-break-inside:avoid;}
+      tr,.kpi-card,.chart-row{page-break-inside:avoid;}
       .page-break{page-break-before:always;}
     }
     html,body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#ddd;
@@ -522,7 +522,7 @@ export function generateReportPDF(data: ReportData) {
       html,body{background:#fff;}
       .no-print{display:none!important;}
       .page{margin:0!important;box-shadow:none!important;width:100%!important;}
-      tr,div{page-break-inside:avoid;}
+      tr,.kpi-card,.chart-row{page-break-inside:avoid;}
       .page-break{page-break-before:always;}
     }
     html,body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#ddd;
