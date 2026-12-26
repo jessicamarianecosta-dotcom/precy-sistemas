@@ -24,7 +24,7 @@ import {
   ArrowLeft, Edit2, MessageCircle, Mail, Phone, MapPin, Calendar,
   Loader2, UserX, Wallet, TrendingUp, AlertTriangle, ArrowDownCircle,
   ShoppingBag, X, Package, CreditCard, FileText, History,
-  LayoutGrid, ClipboardList, Receipt, Coins, Undo2, HandCoins,
+  LayoutGrid, ClipboardList, Receipt, Coins, Undo2, HandCoins, Download,
 } from 'lucide-react'
 
 /* ─── Tipos ─── */
@@ -158,6 +158,7 @@ export default function FichaClientePage() {
   const [filterSituacao, setFilterSituacao] = useState<string>('')
   const [filterFrom, setFilterFrom] = useState<string>('')
   const [filterTo, setFilterTo] = useState<string>('')
+  const [exportingPDF, setExportingPDF] = useState(false)
 
   const { data: customer, isLoading: loadingCustomer, isError: customerError } = useQuery<Customer | null>({
     queryKey: ['customer-detail', customerId, companyId],
@@ -235,6 +236,16 @@ export default function FichaClientePage() {
     queryKey: ['customer-receipts', customerId, companyId],
     enabled: !!customerId && !!companyId,
     queryFn: async () => fetchCustomerReceipts(supabase, companyId!, customerId),
+  })
+
+  const { data: companyData } = useQuery({
+    queryKey: ['company-report', companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data } = await (supabase.from('companies') as any)
+        .select('name, email, cnpj, phone, primary_color, logo_url').eq('id', companyId!).single()
+      return data
+    },
   })
 
   const reverseMutation = useMutation({
@@ -364,6 +375,25 @@ export default function FichaClientePage() {
     return events.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
   }, [customer, orders, budgets, paymentHistory, expenses])
 
+  /* ── Exportar relatório do cliente em PDF ── */
+  async function handleExportPDF() {
+    if (!customer) return
+    setExportingPDF(true)
+    try {
+      const { generateClientReportPDF } = await import('@/lib/pdf/generateReportPDF')
+      generateClientReportPDF({
+        company: companyData,
+        customer: {
+          name: customer.name, email: customer.email, phone: customer.phone,
+          cpf_cnpj: customer.cpf_cnpj, created_at: customer.created_at,
+        },
+        orders, receivables, paymentHistory, expenses, budgets, receipts,
+        creditBalance: creditBalance ?? 0,
+      })
+    } catch (err) { console.error('[export-cliente]', err) }
+    finally { setExportingPDF(false) }
+  }
+
   /* ── WhatsApp ── */
   function handleWhatsApp() {
     if (!customer?.phone) return
@@ -475,6 +505,10 @@ export default function FichaClientePage() {
               )}
               <button onClick={() => setShowReceber(true)} className="btn-secondary flex items-center gap-2">
                 <HandCoins size={14} /> Registrar recebimento
+              </button>
+              <button onClick={handleExportPDF} disabled={exportingPDF} className="btn-secondary flex items-center gap-2 disabled:opacity-50">
+                {exportingPDF ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+                {exportingPDF ? 'Gerando...' : 'Baixar relatório'}
               </button>
               <button onClick={() => router.push(`/clientes?edit=${customer.id}`)} className="btn-primary flex items-center gap-2">
                 <Edit2 size={14} /> Editar cadastro

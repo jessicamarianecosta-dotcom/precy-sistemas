@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useMemo, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useCompanyId } from '@/hooks/useCompanyId'
@@ -101,10 +102,11 @@ function Badge({ label, color }: { label: string; color: string }) {
 }
 
 /* ─── Tabela de dados reutilizável ─── */
-function DataTable({ headers, rows, emptyLabel }: {
+function DataTable({ headers, rows, emptyLabel, onRowClick }: {
   headers: string[]
   rows: React.ReactNode[][]
   emptyLabel: string
+  onRowClick?: (index: number) => void
 }) {
   if (rows.length === 0) {
     return <p className="text-xs text-text-muted dark:text-stone-500 text-center py-8">{emptyLabel}</p>
@@ -124,7 +126,14 @@ function DataTable({ headers, rows, emptyLabel }: {
           </thead>
           <tbody className="divide-y divide-border dark:divide-border-dark">
             {rows.map((row, i) => (
-              <tr key={i} className={clsx(i % 2 === 1 && 'bg-primary-50/40 dark:bg-white/[0.02]')}>
+              <tr
+                key={i}
+                onClick={onRowClick ? () => onRowClick(i) : undefined}
+                className={clsx(
+                  i % 2 === 1 && 'bg-primary-50/40 dark:bg-white/[0.02]',
+                  onRowClick && 'cursor-pointer hover:bg-primary-100/60 dark:hover:bg-white/[0.06] transition-colors'
+                )}
+              >
                 {row.map((cell, j) => (
                   <td key={j} className="px-3 py-2.5 whitespace-nowrap text-text-primary dark:text-stone-200">
                     {cell}
@@ -144,6 +153,7 @@ function DataTable({ headers, rows, emptyLabel }: {
 ────────────────────────────────────────────── */
 export default function RelatoriosPage() {
   const supabase      = createClient()
+  const router         = useRouter()
   const { companyId } = useCompanyId()
   const { data: sub }  = useSubscription()
   const isPro = sub?.isPro ?? false
@@ -240,7 +250,7 @@ export default function RelatoriosPage() {
     ...q, queryKey: ['rep-orders', companyId, start, end],
     queryFn: async () => {
       const { data } = await (supabase.from('orders') as any)
-        .select('id, order_number, status, total, due_date, customers(name, is_balcao), service_name, created_at')
+        .select('id, order_number, status, total, due_date, customers(id, name, is_balcao), service_name, created_at')
         .eq('company_id', companyId!)
         .gte('created_at', start + 'T00:00:00')
         .lte('created_at', end   + 'T23:59:59')
@@ -358,11 +368,11 @@ export default function RelatoriosPage() {
 
   // Ranking completo de clientes por valor (tabela — gráfico continua só com os top 8)
   const allClientsRanking = useMemo(() => {
-    const map: Record<string, { name: string; count: number; total: number }> = {}
+    const map: Record<string, { id: string | null; name: string; count: number; total: number }> = {}
     orders.forEach(o => {
       if ((o.customers as any)?.is_balcao) return
       const name = (o.customers as any)?.name ?? 'Sem cliente'
-      if (!map[name]) map[name] = { name, count: 0, total: 0 }
+      if (!map[name]) map[name] = { id: (o.customers as any)?.id ?? null, name, count: 0, total: 0 }
       map[name].count++
       map[name].total += Number(o.total)
     })
@@ -713,9 +723,16 @@ export default function RelatoriosPage() {
               </div>
             ) : (
               <Section title={`Ranking de clientes (${allClientsRanking.length})`} icon={Users}>
+                <p className="text-[11px] text-text-muted dark:text-stone-500 -mt-1">
+                  Clique em um cliente para abrir a ficha completa, com histórico financeiro e de pedidos, e baixar o relatório individual em PDF.
+                </p>
                 <DataTable
                   headers={['Cliente', 'Pedidos', 'Total gasto', 'Ticket médio']}
                   emptyLabel="Nenhum dado de clientes no período"
+                  onRowClick={(i) => {
+                    const c = allClientsRanking[i]
+                    if (c.id) router.push(`/clientes/${c.id}`)
+                  }}
                   rows={allClientsRanking.map(c => [
                     c.name,
                     fmtN(c.count),
