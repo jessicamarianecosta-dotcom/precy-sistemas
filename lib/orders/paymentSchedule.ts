@@ -29,6 +29,9 @@ export const IMMEDIATE_CAPABLE_METHODS: OrderPaymentMethod[] = [
 
 export const CARD_BRANDS = ['Visa', 'Mastercard', 'Elo', 'American Express', 'Hipercard', 'Outra']
 
+/** Como a taxa do cartão/maquininha/link de pagamento foi informada pelo usuário. */
+export type CardFeeType = 'percentual' | 'fixo'
+
 export interface ScheduleDraftRow {
   installment_number: number
   installment_count:  number
@@ -36,7 +39,12 @@ export interface ScheduleDraftRow {
   amount:               number
   payment_method:       OrderPaymentMethod
   card_brand?:          string | null
+  /** Sempre o % equivalente da taxa, calculado independente de como foi informada. */
   card_fee_percent?:    number | null
+  /** Como a taxa foi informada nesse pedido ('percentual' ou 'fixo'); null quando não há taxa. */
+  fee_type?:             CardFeeType | null
+  /** Sempre o valor da taxa em R$, calculado independente de como foi informada. */
+  fee_amount?:           number | null
   boleto_number?:       string | null
   notes?:               string | null
 }
@@ -51,7 +59,11 @@ export interface FinanceFormInput {
   /** cartao_credito */
   cardBrand?:               string
   cardInstallments?:        number
+  /** Qual campo de taxa está em uso — padrão 'percentual' (compatível com pedidos antigos). */
+  cardFeeType?:             CardFeeType
   cardFeePercent?:          number
+  /** Taxa informada diretamente em R$, usada quando cardFeeType === 'fixo'. */
+  cardFeeFixed?:            number
   cardFirstReceiptDate?:    string
   /** boleto */
   boletoNumber?:            string
@@ -65,27 +77,53 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
+/**
+ * Taxa do cartão/maquininha/link de pagamento — aceita % ou R$ fixo e
+ * sempre devolve as duas formas (equivalentes entre si), para persistir e
+ * exibir ambas independente de qual campo o usuário preencheu.
+ */
+export function computeCardFee(
+  total: number,
+  feeType: CardFeeType,
+  feePercentInput: number,
+  feeFixedInput: number,
+): { feeAmount: number; feePercent: number } {
+  if (feeType === 'fixo') {
+    const feeAmount = round2(Math.max(0, feeFixedInput || 0))
+    const feePercent = total > 0 ? round2((feeAmount / total) * 100) : 0
+    return { feeAmount, feePercent }
+  }
+  const feePercent = round2(Math.max(0, feePercentInput || 0))
+  const feeAmount = round2(total * (feePercent / 100))
+  return { feeAmount, feePercent }
+}
+
+/**
+ * Divide `total` em `count` parcelas iguais, com precisão de centavo e
+ * soma exatamente igual ao total — o resto (em centavos) é distribuído
+ * 1 centavo a mais nas primeiras parcelas, em vez de jogado inteiro na
+ * última (227,00 em 3x ⇒ 75,67 + 75,67 + 75,66, não 75,66 + 75,66 + 75,68).
+ */
 function buildEqualInstallments(
   total: number,
   count: number,
   firstDueISO: string,
   method: OrderPaymentMethod,
-  extra: Partial<Pick<ScheduleDraftRow, 'card_brand' | 'card_fee_percent'>> = {},
+  extra: Partial<Pick<ScheduleDraftRow, 'card_brand' | 'card_fee_percent' | 'fee_type' | 'fee_amount'>> = {},
 ): ScheduleDraftRow[] {
   const n = Math.max(1, Math.floor(count) || 1)
-  const base = Math.floor((total / n) * 100) / 100
+  const totalCents = Math.round(total * 100)
+  const baseCents = Math.floor(totalCents / n)
+  const remainderCents = totalCents - baseCents * n
   const firstDue = new Date(firstDueISO + 'T00:00:00')
-  let allocated = 0
   const rows: ScheduleDraftRow[] = []
   for (let i = 0; i < n; i++) {
-    const isLast = i === n - 1
-    const amount = isLast ? round2(total - allocated) : base
-    allocated += amount
+    const cents = baseCents + (i < remainderCents ? 1 : 0)
     rows.push({
       installment_number: i + 1,
       installment_count:  n,
       due_date:            format(addMonths(firstDue, i), 'yyyy-MM-dd'),
-      amount,
+      amount:               cents / 100,
       payment_method:      method,
       ...extra,
     })
@@ -108,11 +146,14 @@ export function buildPaymentScheduleDraft(input: FinanceFormInput): ScheduleDraf
   if (payment_method === 'cartao_credito') {
     const n = Math.max(1, Math.floor(input.cardInstallments || 1))
     const firstDate = input.cardFirstReceiptDate || today
-    const feePct = input.cardFeePercent || 0
-    const netTotal = round2(total * (1 - feePct / 100))
-    return buildEqualInstallments(netTotal, n, firstDate, payment_method, {
+    const feeType = input.cardFeeType === 'fixo' ? 'fixo' : 'percentual'
+    const { feeAmount, feePercent } = computeCardFee(total, feeType, input.cardFeePercent || 0, input.cardFeeFixed || 0)
+    const grossTotal = round2(total + feeAmount)
+    return buildEqualInstallments(grossTotal, n, firstDate, payment_method, {
       card_brand:       input.cardBrand || null,
-      card_fee_percent: feePct || null,
+      card_fee_percent: feeAmount > 0 ? feePercent : null,
+      fee_type:         feeAmount > 0 ? feeType : null,
+      fee_amount:       feeAmount > 0 ? feeAmount : null,
     })
   }
 

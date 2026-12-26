@@ -109,6 +109,25 @@ function round2(n: number): number {
 }
 
 /**
+ * Quanto o pedido tem a receber de fato — igual a orders.total (valor do
+ * produto/pedido, nunca alterado por taxa nenhuma) exceto quando há um
+ * plano de recebimento (payment_schedule) com taxa do cartão/maquininha
+ * embutida, caso em que o cliente paga a mais para cobri-la e o total a
+ * receber passa a ser a soma das parcelas (total + taxa). Nunca fica
+ * abaixo de orders.total — protege pedidos sem taxa nenhuma.
+ */
+export function orderReceivableTotal(
+  orderTotal: number,
+  schedule?: Array<{ amount: number; status?: string }> | null
+): number {
+  if (!schedule || schedule.length === 0) return orderTotal
+  const sum = schedule
+    .filter(r => r.status !== 'cancelado')
+    .reduce((s, r) => s + Number(r.amount), 0)
+  return Math.max(orderTotal, round2(sum))
+}
+
+/**
  * Substitui o plano de recebimento (payment_schedule) de um pedido pelo
  * gerado a partir da seção Financeiro do formulário. Só regenera do zero
  * quando NENHUMA parcela existente já recebeu algo — uma vez que o
@@ -138,6 +157,8 @@ export async function syncOrderPaymentSchedule(
       payment_method:        string
       card_brand?:           string | null
       card_fee_percent?:     number | null
+      fee_type?:              'percentual' | 'fixo' | null
+      fee_amount?:            number | null
       boleto_number?:        string | null
       notes?:                 string | null
     }>
@@ -184,6 +205,8 @@ export async function syncOrderPaymentSchedule(
       payment_method:        r.payment_method,
       card_brand:            r.card_brand ?? null,
       card_fee_percent:      r.card_fee_percent ?? null,
+      fee_type:               r.fee_type ?? null,
+      fee_amount:             r.fee_amount ?? null,
       boleto_number:          r.boleto_number ?? null,
       notes:                  r.notes ?? null,
     }))

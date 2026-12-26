@@ -4,7 +4,7 @@ import { CreditCard, Info } from 'lucide-react'
 import { format } from 'date-fns'
 import {
   ORDER_PAYMENT_METHODS, IMMEDIATE_CAPABLE_METHODS, CARD_BRANDS,
-  buildPaymentScheduleDraft, type OrderPaymentMethod,
+  buildPaymentScheduleDraft, computeCardFee, type OrderPaymentMethod, type CardFeeType,
 } from '@/lib/orders/paymentSchedule'
 import { formatCurrency } from '@/lib/utils/format'
 
@@ -14,7 +14,11 @@ export interface OrderFinanceFormState {
   dueDate:                  string
   cardBrand:                string
   cardInstallments:         number
+  /** Qual campo está em uso para informar a taxa: 'percentual' (%) ou 'fixo' (R$). */
+  cardFeeType:              CardFeeType
   cardFeePercent:           number
+  /** Taxa informada diretamente em R$ — usada quando cardFeeType === 'fixo'. */
+  cardFeeFixed:             number
   cardFirstReceiptDate:     string
   boletoNumber:             string
   notes:                    string
@@ -32,7 +36,9 @@ export const DEFAULT_ORDER_FINANCE_FORM: OrderFinanceFormState = {
   dueDate:               today(),
   cardBrand:             '',
   cardInstallments:      1,
+  cardFeeType:           'percentual',
   cardFeePercent:        0,
+  cardFeeFixed:          0,
   cardFirstReceiptDate:  today(),
   boletoNumber:          '',
   notes:                 '',
@@ -62,13 +68,20 @@ export function OrderFinanceSection({
     dueDate:        value.dueDate,
     cardBrand:      value.cardBrand,
     cardInstallments: value.cardInstallments,
+    cardFeeType:    value.cardFeeType,
     cardFeePercent: value.cardFeePercent,
+    cardFeeFixed:   value.cardFeeFixed,
     cardFirstReceiptDate: value.cardFirstReceiptDate,
     boletoNumber:   value.boletoNumber,
     notes:          value.notes,
     crediarioInstallments: value.crediarioInstallments,
     crediarioFirstDueDate: value.crediarioFirstDueDate,
   })
+
+  const { feeAmount, feePercent } = paymentMethod === 'cartao_credito'
+    ? computeCardFee(total, value.cardFeeType, value.cardFeePercent, value.cardFeeFixed)
+    : { feeAmount: 0, feePercent: 0 }
+  const grossTotal = total + feeAmount
 
   return (
     <section className="space-y-3">
@@ -149,12 +162,50 @@ export function OrderFinanceSection({
               ))}
             </select>
           </div>
-          <div>
-            <label className={labelClass}>Taxa da maquininha (%)</label>
-            <input type="number" step="0.01" min={0} max={100} className={inputClass}
-              value={value.cardFeePercent} onChange={e => onChange({ cardFeePercent: Number(e.target.value) })} />
+
+          <div className="col-span-2 rounded-xl border border-border dark:border-border-dark p-3 space-y-2.5">
+            <label className={labelClass + ' mb-0'}>Taxa do cartão / maquininha / link de pagamento</label>
+            <p className="text-xs text-text-muted dark:text-stone-400 -mt-1">
+              Nem sempre dá pra saber a porcentagem cobrada — informe por % ou direto em R$.
+            </p>
+            <div className="flex gap-4 text-sm">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input type="radio" checked={value.cardFeeType !== 'fixo'}
+                  onChange={() => onChange({ cardFeeType: 'percentual' })} />
+                Porcentagem (%)
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input type="radio" checked={value.cardFeeType === 'fixo'}
+                  onChange={() => onChange({ cardFeeType: 'fixo' })} />
+                Valor fixo (R$)
+              </label>
+            </div>
+
+            {value.cardFeeType === 'fixo' ? (
+              <div>
+                <label className={labelClass}>Taxa (R$)</label>
+                <input type="number" step="0.01" min={0} className={inputClass}
+                  value={value.cardFeeFixed} onChange={e => onChange({ cardFeeFixed: Number(e.target.value) })} />
+              </div>
+            ) : (
+              <div>
+                <label className={labelClass}>Taxa (%)</label>
+                <input type="number" step="0.01" min={0} max={100} className={inputClass}
+                  value={value.cardFeePercent} onChange={e => onChange({ cardFeePercent: Number(e.target.value) })} />
+              </div>
+            )}
+
+            {feeAmount > 0 && (
+              <p className="text-xs text-text-secondary dark:text-stone-300">
+                {value.cardFeeType === 'fixo'
+                  ? <>Equivale a <strong>{feePercent.toFixed(2).replace('.', ',')}%</strong> sobre {formatCurrency(total)}.</>
+                  : <>Equivale a <strong>{formatCurrency(feeAmount)}</strong> sobre {formatCurrency(total)}.</>}
+                {' '}Total com a taxa: <strong className="text-text-primary dark:text-stone-100">{formatCurrency(grossTotal)}</strong>.
+              </p>
+            )}
           </div>
-          <div>
+
+          <div className="col-span-2">
             <label className={labelClass}>Data prevista de recebimento</label>
             <input type="date" className={inputClass} value={value.cardFirstReceiptDate}
               onChange={e => onChange({ cardFirstReceiptDate: e.target.value })} />
