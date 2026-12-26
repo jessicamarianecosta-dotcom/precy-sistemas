@@ -287,6 +287,219 @@ function buildBody(data: ReportData): string {
 }
 
 /* ════════════════════════════════════════════════
+   RELATÓRIO INDIVIDUAL DE CLIENTE
+   (ficha completa: pedidos + histórico financeiro)
+════════════════════════════════════════════════ */
+interface ClientReportData {
+  company?: Record<string,unknown>|null
+  customer: {
+    name: string; email?: string|null; phone?: string|null
+    cpf_cnpj?: string|null; created_at?: string|null
+  }
+  orders?: any[]
+  receivables?: any[]
+  paymentHistory?: any[]
+  expenses?: any[]
+  budgets?: any[]
+  receipts?: any[]
+  creditBalance?: number
+  mode?: 'pdf' | 'print'
+}
+
+const ORDER_STATUS_LABEL: Record<string,string> = {
+  pending:'Pendente', production:'Em produção', ready:'Pronto', delivered:'Concluído', cancelled:'Cancelado',
+}
+const ORDER_STATUS_COLOR: Record<string,string> = {
+  pending:'#F59E0B', production:'#3B82F6', ready:'#10B981', delivered:'#8B6C4F', cancelled:'#9CA3AF',
+}
+const RECEIVABLE_LABEL: Record<string,string> = {
+  a_receber:'A Receber', parcial:'Parcial', recebido:'Recebido', vencido:'Vencido', cancelado:'Cancelado',
+}
+const RECEIVABLE_COLOR: Record<string,string> = {
+  a_receber:'#F59E0B', parcial:'#3B82F6', recebido:'#10B981', vencido:'#EF4444', cancelado:'#9CA3AF',
+}
+
+function buildClientBody(data: ClientReportData): string {
+  const orders         = data.orders ?? []
+  const receivables     = data.receivables ?? []
+  const paymentHistory = data.paymentHistory ?? []
+  const expenses       = data.expenses ?? []
+  const budgets        = data.budgets ?? []
+
+  const receivableByOrder: Record<string, any> = {}
+  receivables.forEach(r => { receivableByOrder[r.orderId] = r })
+
+  const totalCompras   = orders.filter(o=>o.status!=='cancelled').reduce((s,o)=>s+Number(o.total),0)
+  const totalRecebido  = receivables.reduce((s,r)=>s+Number(r.received),0)
+  const totalAReceber  = receivables.filter(r=>['a_receber','parcial','vencido'].includes(r.status)).reduce((s,r)=>s+Number(r.balance),0)
+  const totalVencido   = receivables.filter(r=>r.status==='vencido').reduce((s,r)=>s+Number(r.balance),0)
+  const totalPago      = expenses.reduce((s,e)=>s+Number(e.amount),0)
+
+  const orderRows = [...orders].sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??'')).map(o=>{
+    const rec = receivableByOrder[o.id]
+    return [
+      X(o.order_number??'—'),
+      X(o.order_date?.slice(0,10) ?? o.created_at?.slice(0,10) ?? ''),
+      X(o.service_name??'—'),
+      badge(ORDER_STATUS_LABEL[o.status]??o.status, (ORDER_STATUS_COLOR[o.status]??'#9CA3AF')+'22', ORDER_STATUS_COLOR[o.status]??'#666'),
+      `<strong>${R(o.total)}</strong>`,
+      `<span style="color:#166534;">${R(rec?.received ?? 0)}</span>`,
+      `<span style="color:#a16207;">${R(rec?.balance ?? 0)}</span>`,
+    ]
+  })
+
+  const movements = [
+    ...paymentHistory.map(p=>({ date:p.payment_date, desc:p.observation||'Recebimento de pagamento', tipo:'Recebimento', color:'#166534', method:p.payment_method, amount:p.amount })),
+    ...expenses.map(e=>({ date:e.date, desc:e.description||'Pagamento ao cliente', tipo:'Reembolso/Saída', color:'#a16207', method:e.payment_method, amount:e.amount })),
+  ].sort((a,b)=>b.date.localeCompare(a.date))
+
+  const movementRows = movements.map(m=>[
+    X(m.date?.slice(0,10)??''), X(m.desc), `<span style="color:${m.color};font-weight:600;">${X(m.tipo)}</span>`,
+    X(m.method??'—'), `<span style="color:${m.color};font-weight:700;">${R(m.amount)}</span>`,
+  ])
+
+  const receivableRows = receivables.map(r=>[
+    X(r.orderNumber??'—') + (r.serviceName?` · ${X(r.serviceName)}`:''),
+    X(r.dueDate?.slice(0,10)??'—'),
+    R(r.total), `<span style="color:#166534;">${R(r.received)}</span>`, `<span style="color:#a16207;">${R(r.balance)}</span>`,
+    badge(RECEIVABLE_LABEL[r.status]??r.status, (RECEIVABLE_COLOR[r.status]??'#9CA3AF')+'22', RECEIVABLE_COLOR[r.status]??'#666'),
+  ])
+
+  const budgetRows = [...budgets].sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??'')).map(b=>[
+    X(b.budget_number??'—'),
+    badge(b.status, '#f0ece6', '#666'),
+    `<strong>${R(b.total)}</strong>`,
+    X(b.created_at?.slice(0,10)??'—'),
+  ])
+
+  return `
+    ${kpiGrid([
+      {label:'Total em compras', value:R(totalCompras), color:'#8B6C4F'},
+      {label:'Total recebido',   value:R(totalRecebido), color:'#166534'},
+      {label:'A receber',        value:R(totalAReceber), color:'#a16207'},
+      {label:'Crédito disponível', value:R(data.creditBalance ?? 0), color:'#8B6C4F'},
+    ])}
+    ${kpiGrid([
+      {label:'Vencido',       value:R(totalVencido), color:'#b91c1c'},
+      {label:'Pago ao cliente', value:R(totalPago), color:'#3B82F6'},
+      {label:'Total de pedidos', value:N(orders.length), color:'#8B6C4F'},
+      {label:'Ticket médio', value:R(orders.length>0?totalCompras/orders.length:0), color:'#8B6C4F'},
+    ])}
+    ${sectionHeader(`Pedidos (${orderRows.length} registros)`)}
+    ${dataTable(['Nº Pedido','Data','Serviço','Status','Valor','Recebido','Pendente'],orderRows)}
+    ${sectionHeader(`Contas a receber (${receivableRows.length} registros)`)}
+    ${dataTable(['Pedido','Vencimento','Valor original','Recebido','Saldo','Situação'],receivableRows)}
+    ${sectionHeader(`Histórico financeiro — pagamentos e movimentações (${movementRows.length} registros)`)}
+    ${dataTable(['Data','Descrição','Tipo','Pagamento','Valor'],movementRows)}
+    ${budgets.length>0?`
+      ${sectionHeader(`Orçamentos (${budgetRows.length} registros)`)}
+      ${dataTable(['Nº','Status','Valor','Data emissão'],budgetRows)}
+    `:''}`
+}
+
+export function generateClientReportPDF(data: ClientReportData) {
+  const co      = data.company as any ?? {}
+  const primary = String(co.primary_color ?? '#8B6C4F')
+  const coName  = String(co.name ?? 'Precy+')
+  const logoUrl = co.logo_url as string|undefined
+  const now     = new Date()
+  const customer = data.customer
+
+  const logoHTML = logoUrl
+    ? `<img src="${logoUrl}" alt="${coName}" style="max-height:52px;max-width:150px;object-fit:contain;display:block;">`
+    : `<div style="width:44px;height:44px;border-radius:10px;background:${primary};display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;font-weight:700;">${coName.charAt(0).toUpperCase()}</div>`
+
+  const css = `
+    *{margin:0;padding:0;box-sizing:border-box;}
+    @page{size:A4 portrait;margin:12mm 12mm 14mm 12mm;}
+    @media print{
+      html,body{background:#fff;}
+      .no-print{display:none!important;}
+      .page{margin:0!important;box-shadow:none!important;width:100%!important;}
+      tr,div{page-break-inside:avoid;}
+      .page-break{page-break-before:always;}
+    }
+    html,body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#ddd;
+      color:#1a1208;font-size:13px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+    .toolbar{background:#1a1208;padding:10px 20px;position:sticky;top:0;z-index:99;
+      display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+    .btn{padding:7px 16px;border:none;border-radius:6px;font-size:12px;
+      font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;}
+    .btn-print{background:#fff;color:#1a1208;}
+    .btn-pdf{background:${primary};color:#fff;}
+    .btn-close{background:transparent;color:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.2)!important;}
+    .tb-info{color:rgba(255,255,255,.5);font-size:11px;margin-left:auto;}
+    .page{background:#fff;width:210mm;min-height:297mm;margin:16px auto;
+      box-shadow:0 4px 40px rgba(0,0,0,.2);overflow:hidden;}
+    .stripe{height:4px;background:${primary};}
+    .hdr{display:table;width:100%;padding:18px 24px 14px;border-bottom:1px solid #ede9e3;}
+    .hdr-l{display:table-cell;vertical-align:middle;width:55%;}
+    .hdr-r{display:table-cell;vertical-align:top;text-align:right;}
+    .co-row{display:table;}
+    .co-logo{display:table-cell;vertical-align:middle;padding-right:12px;}
+    .co-info{display:table-cell;vertical-align:middle;}
+    .co-name{font-size:15px;font-weight:700;color:#1a1208;}
+    .co-sub{font-size:10px;color:#999;margin-top:3px;line-height:1.6;}
+    .rep-label{font-size:8px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#bbb;display:block;margin-bottom:2px;}
+    .rep-title{font-size:17px;font-weight:700;color:#1a1208;display:block;margin-bottom:4px;}
+    .rep-meta{font-size:10.5px;color:#999;}
+    .body{padding:18px 24px 20px;}
+    .footer{border-top:1px solid #ede9e3;padding:10px 24px;display:table;width:100%;background:#faf8f5;}
+    .fl{display:table-cell;font-size:9.5px;color:#bbb;}
+    .fr{display:table-cell;text-align:right;font-size:9.5px;color:#bbb;}
+  `
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><title>Relatório de ${X(customer.name)} — ${coName}</title><style>${css}</style></head>
+<body>
+<div class="toolbar no-print">
+  <button class="btn btn-print" onclick="window.print()">🖨️ Imprimir</button>
+  <button class="btn btn-pdf" onclick="window.print()">⬇ Baixar PDF</button>
+  <button class="btn btn-close" onclick="window.close()">✕ Fechar</button>
+  <span class="tb-info">Relatório de cliente · ${X(customer.name)} · ${coName}</span>
+</div>
+<div class="page">
+  <div class="stripe"></div>
+  <div class="hdr">
+    <div class="hdr-l">
+      <div class="co-row">
+        <div class="co-logo">${logoHTML}</div>
+        <div class="co-info">
+          <div class="co-name">${X(coName)}</div>
+          <div class="co-sub">
+            ${co.cnpj?`CNPJ: ${X(co.cnpj)}<br>`:''}
+            ${co.phone?`${X(co.phone)}${co.email?' · ':''}`:''}
+            ${co.email?`${X(co.email)}`:''}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hdr-r">
+      <span class="rep-label">Relatório de Cliente</span>
+      <span class="rep-title">${X(customer.name)}</span>
+      <span class="rep-meta">
+        ${customer.email?`${X(customer.email)}<br>`:''}
+        ${customer.phone?`${X(customer.phone)}`:''}${customer.cpf_cnpj?` · ${X(customer.cpf_cnpj)}`:''}<br>
+        ${customer.created_at?`Cliente desde ${D(customer.created_at.slice(0,10))}<br>`:''}
+        Gerado em ${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}
+      </span>
+    </div>
+  </div>
+  <div class="body">${buildClientBody(data)}</div>
+  <div class="footer">
+    <div class="fl">${X(coName)} · Relatório de ${X(customer.name)}</div>
+    <div class="fr">Gerado pelo <strong>Precy+</strong></div>
+  </div>
+</div>
+</body>
+</html>`
+
+  const win = window.open('', '_blank', 'width=1000,height=800')
+  if(win){ win.document.write(html); win.document.close(); win.focus() }
+}
+
+/* ════════════════════════════════════════════════
    FUNÇÃO PRINCIPAL
 ════════════════════════════════════════════════ */
 export function generateReportPDF(data: ReportData) {
