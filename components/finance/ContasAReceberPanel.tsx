@@ -188,18 +188,29 @@ export function ContasAReceberPanel({ companyId, supabase }: { companyId: string
             <>
               {/* ── Desktop: tabela ── */}
               <div className="hidden sm:block rounded-xl border border-border dark:border-border-dark overflow-x-auto">
-                <table className="w-full text-xs">
+                <table className="w-full text-xs table-fixed min-w-[1060px]">
+                  <colgroup>
+                    <col />
+                    <col className="w-[136px]" />
+                    <col className="w-[104px]" />
+                    <col className="w-[104px]" />
+                    <col className="w-[104px]" />
+                    <col className="w-[110px]" />
+                    <col className="w-[132px]" />
+                    <col className="w-[96px]" />
+                    <col className="w-[150px]" />
+                  </colgroup>
                   <thead>
                     <tr className="bg-stone-50 dark:bg-stone-800/50 text-[10px] uppercase tracking-wide text-text-muted">
-                      <th className="text-left font-semibold px-3 py-2">Cliente</th>
-                      <th className="text-left font-semibold px-3 py-2">Pedido</th>
-                      <th className="text-right font-semibold px-3 py-2">Valor Total</th>
-                      <th className="text-right font-semibold px-3 py-2">Recebido</th>
-                      <th className="text-right font-semibold px-3 py-2">Saldo</th>
-                      <th className="text-left font-semibold px-3 py-2">Forma</th>
-                      <th className="text-left font-semibold px-3 py-2">Vencimento</th>
-                      <th className="text-right font-semibold px-3 py-2">Status</th>
-                      <th className="text-right font-semibold px-3 py-2">Ações</th>
+                      <th className="text-left font-semibold px-3 py-2 truncate" title="Cliente">Cliente</th>
+                      <th className="text-left font-semibold px-3 py-2 truncate" title="Pedido">Pedido</th>
+                      <th className="text-right font-semibold px-3 py-2 truncate" title="Valor Total">Valor Total</th>
+                      <th className="text-right font-semibold px-3 py-2 truncate" title="Recebido">Recebido</th>
+                      <th className="text-right font-semibold px-3 py-2 truncate" title="Saldo">Saldo</th>
+                      <th className="text-left font-semibold px-3 py-2 truncate" title="Forma">Forma</th>
+                      <th className="text-left font-semibold px-3 py-2 truncate" title="Vencimento">Vencimento</th>
+                      <th className="text-right font-semibold px-3 py-2 truncate" title="Status">Status</th>
+                      <th className="text-right font-semibold px-3 py-2 truncate" title="Ações">Ações</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -208,26 +219,26 @@ export function ContasAReceberPanel({ companyId, supabase }: { companyId: string
                       return (
                         <Fragment key={row.orderId}>
                         <tr className={clsx(idx !== 0 && 'border-t border-border dark:border-border-dark')}>
-                          <td className="px-3 py-2.5 max-w-[160px] truncate font-medium text-text-primary dark:text-stone-100">
+                          <td className="px-3 py-2.5 truncate font-medium text-text-primary dark:text-stone-100" title={row.customerName || 'Sem cliente'}>
                             {row.customerName || 'Sem cliente'}
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap font-mono text-text-muted">
+                          <td className="px-3 py-2.5 truncate font-mono text-text-muted">
                             {row.orderNumber || '—'}
                             <ProgressTag row={row} />
                           </td>
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap text-text-muted">{formatCurrency(row.total)}</td>
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap text-green-700 dark:text-green-400">{formatCurrency(row.received)}</td>
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap font-bold text-text-primary dark:text-stone-100">{formatCurrency(row.balance)}</td>
-                          <td className="px-3 py-2.5 whitespace-nowrap text-text-muted">
+                          <td className="px-3 py-2.5 text-right truncate text-text-muted">{formatCurrency(row.total)}</td>
+                          <td className="px-3 py-2.5 text-right truncate text-green-700 dark:text-green-400">{formatCurrency(row.received)}</td>
+                          <td className="px-3 py-2.5 text-right truncate font-bold text-text-primary dark:text-stone-100">{formatCurrency(row.balance)}</td>
+                          <td className="px-3 py-2.5 truncate text-text-muted">
                             {row.paymentMethod ? (METHOD_LABELS[row.paymentMethod] ?? row.paymentMethod) : '—'}
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap text-text-muted">{fmtDue(row.dueDate, row.status)}</td>
+                          <td className="px-3 py-2.5 truncate text-text-muted">{fmtDue(row.dueDate, row.status)}</td>
                           <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                            <span className={clsx('inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold', BADGE_CLASS[row.status])}>
+                            <span className={clsx('inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold truncate max-w-full align-middle', BADGE_CLASS[row.status])}>
                               {STATUS_LABELS[row.status]}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          <td className="px-3 py-2.5 text-right whitespace-nowrap overflow-visible">
                             <div className="relative inline-flex items-center gap-1 justify-end">
                               {canReceive && (
                                 <button
