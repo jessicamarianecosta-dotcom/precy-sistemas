@@ -88,6 +88,57 @@ function Section({ title, icon: Icon, children }: { title: string; icon: React.E
   )
 }
 
+/* ─── Badge (status coloridos) ─── */
+function Badge({ label, color }: { label: string; color: string }) {
+  return (
+    <span
+      className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap"
+      style={{ background: `${color}22`, color }}
+    >
+      {label}
+    </span>
+  )
+}
+
+/* ─── Tabela de dados reutilizável ─── */
+function DataTable({ headers, rows, emptyLabel }: {
+  headers: string[]
+  rows: React.ReactNode[][]
+  emptyLabel: string
+}) {
+  if (rows.length === 0) {
+    return <p className="text-xs text-text-muted dark:text-stone-500 text-center py-8">{emptyLabel}</p>
+  }
+  return (
+    <div className="card p-0 overflow-hidden">
+      <div className="overflow-auto max-h-[480px]">
+        <table className="w-full text-xs min-w-[520px]">
+          <thead className="sticky top-0 z-10">
+            <tr className="bg-primary-50 dark:bg-white/[0.06]">
+              {headers.map(h => (
+                <th key={h} className="px-3 py-2.5 text-left font-bold uppercase tracking-wider text-[10px] text-text-muted dark:text-stone-500 whitespace-nowrap">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border dark:divide-border-dark">
+            {rows.map((row, i) => (
+              <tr key={i} className={clsx(i % 2 === 1 && 'bg-primary-50/40 dark:bg-white/[0.02]')}>
+                {row.map((cell, j) => (
+                  <td key={j} className="px-3 py-2.5 whitespace-nowrap text-text-primary dark:text-stone-200">
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 /* ──────────────────────────────────────────────
    PAGE
 ────────────────────────────────────────────── */
@@ -161,7 +212,7 @@ export default function RelatoriosPage() {
     ...q, queryKey: ['rep-fin', companyId, start, end], enabled: !!companyId && hasFinanceiroAccess,
     queryFn: async () => {
       const { data } = await (supabase.from('financial_transactions') as any)
-        .select('type, category, amount, date, status, cost_center_id')
+        .select('type, category, amount, date, status, cost_center_id, description')
         .eq('company_id', companyId!).gte('date', start).lte('date', end)
       return data ?? []
     },
@@ -189,7 +240,7 @@ export default function RelatoriosPage() {
     ...q, queryKey: ['rep-orders', companyId, start, end],
     queryFn: async () => {
       const { data } = await (supabase.from('orders') as any)
-        .select('id, status, total, due_date, customers(name, is_balcao), service_name, created_at')
+        .select('id, order_number, status, total, due_date, customers(name, is_balcao), service_name, created_at')
         .eq('company_id', companyId!)
         .gte('created_at', start + 'T00:00:00')
         .lte('created_at', end   + 'T23:59:59')
@@ -220,7 +271,7 @@ export default function RelatoriosPage() {
     ...q, queryKey: ['rep-inventory', companyId],
     queryFn: async () => {
       const { data } = await (supabase.from('inventory') as any)
-        .select('id, name, quantity, minimum_quantity, cost_per_unit, category, status')
+        .select('id, name, quantity, minimum_quantity, cost_per_unit, category, status, unit')
         .eq('company_id', companyId!)
       return data ?? []
     },
@@ -245,6 +296,11 @@ export default function RelatoriosPage() {
   const totalExp    = finRealized.filter(t => t.type === 'expense').reduce((s,t) => s + Number(t.amount), 0)
   const balance     = totalInc - totalExp
   const margin      = totalInc > 0 ? (balance / totalInc) * 100 : 0
+
+  // Transações ordenadas por data desc (tabela completa)
+  const finTxSorted = useMemo(() => (
+    [...finRealized].sort((a,b) => (b.date ?? '').localeCompare(a.date ?? ''))
+  ), [finRealized])
 
   // Gráfico financeiro: receitas vs despesas por semana/dias
   const finChartData = useMemo(() => {
@@ -282,6 +338,11 @@ export default function RelatoriosPage() {
   const totalOrderValue = orders.reduce((s,o) => s + Number(o.total), 0)
   const ticketMedio     = orders.length > 0 ? totalOrderValue / orders.length : 0
 
+  // Pedidos ordenados por data de criação desc (tabela completa)
+  const ordersSorted = useMemo(() => (
+    [...orders].sort((a,b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+  ), [orders])
+
   // Top clientes por pedidos
   const topClients = useMemo(() => {
     const map: Record<string, { name: string; count: number; total: number }> = {}
@@ -295,6 +356,19 @@ export default function RelatoriosPage() {
     return Object.values(map).sort((a,b) => b.total - a.total).slice(0, 8)
   }, [orders])
 
+  // Ranking completo de clientes por valor (tabela — gráfico continua só com os top 8)
+  const allClientsRanking = useMemo(() => {
+    const map: Record<string, { name: string; count: number; total: number }> = {}
+    orders.forEach(o => {
+      if ((o.customers as any)?.is_balcao) return
+      const name = (o.customers as any)?.name ?? 'Sem cliente'
+      if (!map[name]) map[name] = { name, count: 0, total: 0 }
+      map[name].count++
+      map[name].total += Number(o.total)
+    })
+    return Object.values(map).sort((a,b) => b.total - a.total)
+  }, [orders])
+
   // Vendas balcão (clientes avulsos, não cadastrados no CRM)
   const balcaoStats = useMemo(() => {
     const balcaoOrders = orders.filter(o => (o.customers as any)?.is_balcao)
@@ -303,27 +377,42 @@ export default function RelatoriosPage() {
 
   // Produtos
   const activeProducts = products.filter(p => p.is_active)
-  const productsWithMargin = activeProducts
-    .filter(p => Number(p.final_price) > 0)
-    .map(p => ({
-      name: String(p.name).slice(0, 22),
-      margin: Number(p.total_cost) > 0
-        ? ((Number(p.final_price) - Number(p.total_cost)) / Number(p.final_price) * 100)
-        : 0,
-      price: Number(p.final_price),
-    }))
-    .sort((a,b) => b.margin - a.margin)
+  const allProductsWithMargin = useMemo(() => (
+    activeProducts
+      .filter(p => Number(p.final_price) > 0)
+      .map(p => ({
+        name: String(p.name),
+        margin: Number(p.total_cost) > 0
+          ? ((Number(p.final_price) - Number(p.total_cost)) / Number(p.final_price) * 100)
+          : 0,
+        price: Number(p.final_price),
+        cost: Number(p.total_cost),
+      }))
+      .sort((a,b) => b.margin - a.margin)
+  ), [activeProducts])
+  const productsWithMargin = allProductsWithMargin
     .slice(0, 8)
+    .map(p => ({ ...p, name: p.name.slice(0, 22) }))
 
   // Estoque
   const criticalItems = inventory.filter(i => i.status === 'critical' || i.status === 'warning')
   const totalStockCost = inventory.reduce((s,i) => s + Number(i.cost_per_unit) * Number(i.quantity), 0)
+
+  // Inventário completo ordenado por nome (tabela completa)
+  const inventorySorted = useMemo(() => (
+    [...inventory].sort((a,b) => (a.name ?? '').localeCompare(b.name ?? ''))
+  ), [inventory])
 
   // Orçamentos
   const budgetConversion = budgets.length > 0
     ? (budgets.filter(b => b.status === 'approved' || b.status === 'converted').length / budgets.length * 100).toFixed(1)
     : '0'
   const totalBudgetValue = budgets.reduce((s,b) => s + Number(b.total), 0)
+
+  // Orçamentos ordenados por data de emissão desc (tabela completa)
+  const budgetsSorted = useMemo(() => (
+    [...budgets].sort((a,b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+  ), [budgets])
 
   const TABS = [
     { key: 'financeiro', label: 'Financeiro',  icon: DollarSign  },
@@ -492,11 +581,29 @@ export default function RelatoriosPage() {
               </div>
             )}
 
-            {finTxFiltered.length === 0 && (
+            {finTxFiltered.length === 0 ? (
               <div className="card text-center py-12">
                 <DollarSign size={32} className="mx-auto text-text-muted opacity-30 mb-3" />
                 <p className="text-sm text-text-muted">Nenhuma transação no período</p>
               </div>
+            ) : (
+              <Section title={`Transações (${finTxSorted.length})`} icon={DollarSign}>
+                <DataTable
+                  headers={['Data', 'Descrição', 'Categoria', 'Valor', 'Status']}
+                  emptyLabel="Nenhuma transação no período"
+                  rows={finTxSorted.map(t => [
+                    t.date?.slice(0,10)?.split('-').reverse().join('/') ?? '',
+                    t.description || (t.type === 'income' ? 'Receita' : 'Despesa'),
+                    <span key="cat" className="capitalize">{t.category ?? ''}</span>,
+                    <span key="val" className={clsx('font-semibold', t.type === 'income' ? 'text-green-500' : 'text-red-500')}>
+                      {t.type === 'income' ? '+' : '-'}{fmt(t.amount)}
+                    </span>,
+                    t.type === 'income'
+                      ? <Badge key="status" label={t.status === 'received' ? 'Recebido' : 'Pendente'} color={t.status === 'received' ? '#10B981' : '#F59E0B'} />
+                      : <Badge key="status" label={t.status === 'paid' ? 'Pago' : 'A pagar'} color={t.status === 'paid' ? '#10B981' : '#F59E0B'} />,
+                  ])}
+                />
+              </Section>
             )}
           </div>
         )}
@@ -548,11 +655,26 @@ export default function RelatoriosPage() {
               </div>
             </div>
 
-            {orders.length === 0 && (
+            {orders.length === 0 ? (
               <div className="card text-center py-12">
                 <ShoppingCart size={32} className="mx-auto text-text-muted opacity-30 mb-3" />
                 <p className="text-sm text-text-muted">Nenhum pedido no período</p>
               </div>
+            ) : (
+              <Section title={`Pedidos (${ordersSorted.length})`} icon={ShoppingCart}>
+                <DataTable
+                  headers={['Nº Pedido', 'Cliente', 'Serviço', 'Status', 'Valor', 'Entrega']}
+                  emptyLabel="Nenhum pedido no período"
+                  rows={ordersSorted.map(o => [
+                    <span key="num" className="font-mono text-[11px]">{o.order_number || '—'}</span>,
+                    (o.customers as any)?.name ?? '—',
+                    o.service_name ?? '—',
+                    <Badge key="status" label={(ORDER_STATUS as any)[o.status]?.label ?? o.status} color={(ORDER_STATUS as any)[o.status]?.color ?? '#9CA3AF'} />,
+                    <span key="val" className="font-semibold">{fmt(o.total)}</span>,
+                    o.due_date?.slice(0,10)?.split('-').reverse().join('/') ?? '—',
+                  ])}
+                />
+              </Section>
             )}
           </div>
         )}
@@ -584,11 +706,24 @@ export default function RelatoriosPage() {
               </div>
             )}
 
-            {topClients.length === 0 && (
+            {allClientsRanking.length === 0 ? (
               <div className="card text-center py-12">
                 <Users size={32} className="mx-auto text-text-muted opacity-30 mb-3" />
                 <p className="text-sm text-text-muted">Nenhum dado de clientes no período</p>
               </div>
+            ) : (
+              <Section title={`Ranking de clientes (${allClientsRanking.length})`} icon={Users}>
+                <DataTable
+                  headers={['Cliente', 'Pedidos', 'Total gasto', 'Ticket médio']}
+                  emptyLabel="Nenhum dado de clientes no período"
+                  rows={allClientsRanking.map(c => [
+                    c.name,
+                    fmtN(c.count),
+                    <span key="val" className="font-semibold">{fmt(c.total)}</span>,
+                    fmt(c.count > 0 ? c.total / c.count : 0),
+                  ])}
+                />
+              </Section>
             )}
           </div>
         )}
@@ -624,11 +759,31 @@ export default function RelatoriosPage() {
               </div>
             )}
 
-            {products.length === 0 && (
+            {allProductsWithMargin.length === 0 ? (
               <div className="card text-center py-12">
                 <Package size={32} className="mx-auto text-text-muted opacity-30 mb-3" />
                 <p className="text-sm text-text-muted">Nenhum produto cadastrado</p>
               </div>
+            ) : (
+              <Section title={`Produtos (${allProductsWithMargin.length})`} icon={Package}>
+                <DataTable
+                  headers={['Produto', 'Preço venda', 'Custo total', 'Margem', 'Classificação']}
+                  emptyLabel="Nenhum produto cadastrado"
+                  rows={allProductsWithMargin.map(p => [
+                    p.name,
+                    fmt(p.price),
+                    fmt(p.cost),
+                    <span key="margin" className={clsx('font-bold', p.margin >= 40 ? 'text-green-500' : p.margin >= 20 ? 'text-primary' : 'text-red-500')}>
+                      {p.margin.toFixed(1)}%
+                    </span>,
+                    <Badge
+                      key="class"
+                      label={p.margin >= 40 ? 'Alta margem' : p.margin >= 20 ? 'Boa margem' : 'Baixa margem'}
+                      color={p.margin >= 40 ? '#10B981' : p.margin >= 20 ? '#F59E0B' : '#EF4444'}
+                    />,
+                  ])}
+                />
+              </Section>
             )}
           </div>
         )}
@@ -670,11 +825,32 @@ export default function RelatoriosPage() {
               </div>
             )}
 
-            {inventory.length === 0 && (
+            {inventorySorted.length === 0 ? (
               <div className="card text-center py-12">
                 <BarChart3 size={32} className="mx-auto text-text-muted opacity-30 mb-3" />
                 <p className="text-sm text-text-muted">Nenhum item no estoque</p>
               </div>
+            ) : (
+              <Section title={`Inventário completo (${inventorySorted.length})`} icon={BarChart3}>
+                <DataTable
+                  headers={['Material', 'Categoria', 'Quantidade', 'Mínimo', 'Custo/un', 'Status']}
+                  emptyLabel="Nenhum item no estoque"
+                  rows={inventorySorted.map(i => [
+                    i.name,
+                    i.category ?? '—',
+                    <span key="qty" className={clsx('font-semibold', i.status === 'critical' ? 'text-red-500' : i.status === 'warning' ? 'text-amber-500' : 'text-green-500')}>
+                      {fmtN(i.quantity)} {i.unit ?? ''}
+                    </span>,
+                    `${fmtN(i.minimum_quantity)} ${i.unit ?? ''}`,
+                    fmt(i.cost_per_unit),
+                    <Badge
+                      key="status"
+                      label={i.status === 'critical' ? 'Crítico' : i.status === 'warning' ? 'Atenção' : 'Saudável'}
+                      color={i.status === 'critical' ? '#EF4444' : i.status === 'warning' ? '#F59E0B' : '#10B981'}
+                    />,
+                  ])}
+                />
+              </Section>
             )}
           </div>
         )}
@@ -716,7 +892,7 @@ export default function RelatoriosPage() {
               )}
               <div className="card space-y-3">
                 <p className="text-sm font-semibold text-text-primary dark:text-stone-100">Últimos orçamentos</p>
-                {budgets.slice(0, 6).map(b => (
+                {budgetsSorted.slice(0, 6).map(b => (
                   <div key={b.id} className="flex items-center justify-between">
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-medium text-text-primary dark:text-stone-100 truncate">
@@ -727,9 +903,24 @@ export default function RelatoriosPage() {
                     <p className="text-sm font-bold text-primary ml-2 flex-shrink-0">{fmt(b.total)}</p>
                   </div>
                 ))}
-                {budgets.length === 0 && <p className="text-xs text-text-muted text-center py-4">Sem orçamentos no período</p>}
+                {budgetsSorted.length === 0 && <p className="text-xs text-text-muted text-center py-4">Sem orçamentos no período</p>}
               </div>
             </div>
+
+            {budgetsSorted.length > 0 && (
+              <Section title={`Orçamentos (${budgetsSorted.length})`} icon={FileText}>
+                <DataTable
+                  headers={['Cliente', 'Status', 'Valor', 'Data emissão']}
+                  emptyLabel="Sem orçamentos no período"
+                  rows={budgetsSorted.map(b => [
+                    (b.customers as any)?.name ?? '—',
+                    <Badge key="status" label={(BUDGET_STATUS as any)[b.status]?.label ?? b.status} color={(BUDGET_STATUS as any)[b.status]?.color ?? '#9CA3AF'} />,
+                    <span key="val" className="font-semibold">{fmt(b.total)}</span>,
+                    b.created_at?.slice(0,10)?.split('-').reverse().join('/') ?? '—',
+                  ])}
+                />
+              </Section>
+            )}
           </div>
         )}
 
