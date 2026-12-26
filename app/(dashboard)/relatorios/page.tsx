@@ -594,13 +594,13 @@ export default function RelatoriosPage() {
                   rows={finTxSorted.map(t => [
                     t.date?.slice(0,10)?.split('-').reverse().join('/') ?? '',
                     t.description || (t.type === 'income' ? 'Receita' : 'Despesa'),
-                    <span className="capitalize">{t.category ?? ''}</span>,
-                    <span className={clsx('font-semibold', t.type === 'income' ? 'text-green-500' : 'text-red-500')}>
+                    <span key="cat" className="capitalize">{t.category ?? ''}</span>,
+                    <span key="val" className={clsx('font-semibold', t.type === 'income' ? 'text-green-500' : 'text-red-500')}>
                       {t.type === 'income' ? '+' : '-'}{fmt(t.amount)}
                     </span>,
                     t.type === 'income'
-                      ? <Badge label={t.status === 'received' ? 'Recebido' : 'Pendente'} color={t.status === 'received' ? '#10B981' : '#F59E0B'} />
-                      : <Badge label={t.status === 'paid' ? 'Pago' : 'A pagar'} color={t.status === 'paid' ? '#10B981' : '#F59E0B'} />,
+                      ? <Badge key="status" label={t.status === 'received' ? 'Recebido' : 'Pendente'} color={t.status === 'received' ? '#10B981' : '#F59E0B'} />
+                      : <Badge key="status" label={t.status === 'paid' ? 'Pago' : 'A pagar'} color={t.status === 'paid' ? '#10B981' : '#F59E0B'} />,
                   ])}
                 />
               </Section>
@@ -666,11 +666,11 @@ export default function RelatoriosPage() {
                   headers={['Nº Pedido', 'Cliente', 'Serviço', 'Status', 'Valor', 'Entrega']}
                   emptyLabel="Nenhum pedido no período"
                   rows={ordersSorted.map(o => [
-                    <span className="font-mono text-[11px]">{o.order_number || '—'}</span>,
+                    <span key="num" className="font-mono text-[11px]">{o.order_number || '—'}</span>,
                     (o.customers as any)?.name ?? '—',
                     o.service_name ?? '—',
-                    <Badge label={(ORDER_STATUS as any)[o.status]?.label ?? o.status} color={(ORDER_STATUS as any)[o.status]?.color ?? '#9CA3AF'} />,
-                    <span className="font-semibold">{fmt(o.total)}</span>,
+                    <Badge key="status" label={(ORDER_STATUS as any)[o.status]?.label ?? o.status} color={(ORDER_STATUS as any)[o.status]?.color ?? '#9CA3AF'} />,
+                    <span key="val" className="font-semibold">{fmt(o.total)}</span>,
                     o.due_date?.slice(0,10)?.split('-').reverse().join('/') ?? '—',
                   ])}
                 />
@@ -719,7 +719,7 @@ export default function RelatoriosPage() {
                   rows={allClientsRanking.map(c => [
                     c.name,
                     fmtN(c.count),
-                    <span className="font-semibold">{fmt(c.total)}</span>,
+                    <span key="val" className="font-semibold">{fmt(c.total)}</span>,
                     fmt(c.count > 0 ? c.total / c.count : 0),
                   ])}
                 />
@@ -773,10 +773,11 @@ export default function RelatoriosPage() {
                     p.name,
                     fmt(p.price),
                     fmt(p.cost),
-                    <span className={clsx('font-bold', p.margin >= 40 ? 'text-green-500' : p.margin >= 20 ? 'text-primary' : 'text-red-500')}>
+                    <span key="margin" className={clsx('font-bold', p.margin >= 40 ? 'text-green-500' : p.margin >= 20 ? 'text-primary' : 'text-red-500')}>
                       {p.margin.toFixed(1)}%
                     </span>,
                     <Badge
+                      key="class"
                       label={p.margin >= 40 ? 'Alta margem' : p.margin >= 20 ? 'Boa margem' : 'Baixa margem'}
                       color={p.margin >= 40 ? '#10B981' : p.margin >= 20 ? '#F59E0B' : '#EF4444'}
                     />,
@@ -837,12 +838,13 @@ export default function RelatoriosPage() {
                   rows={inventorySorted.map(i => [
                     i.name,
                     i.category ?? '—',
-                    <span className={clsx('font-semibold', i.status === 'critical' ? 'text-red-500' : i.status === 'warning' ? 'text-amber-500' : 'text-green-500')}>
+                    <span key="qty" className={clsx('font-semibold', i.status === 'critical' ? 'text-red-500' : i.status === 'warning' ? 'text-amber-500' : 'text-green-500')}>
                       {fmtN(i.quantity)} {i.unit ?? ''}
                     </span>,
                     `${fmtN(i.minimum_quantity)} ${i.unit ?? ''}`,
                     fmt(i.cost_per_unit),
                     <Badge
+                      key="status"
                       label={i.status === 'critical' ? 'Crítico' : i.status === 'warning' ? 'Atenção' : 'Saudável'}
                       color={i.status === 'critical' ? '#EF4444' : i.status === 'warning' ? '#F59E0B' : '#10B981'}
                     />,
@@ -912,8 +914,8 @@ export default function RelatoriosPage() {
                   emptyLabel="Sem orçamentos no período"
                   rows={budgetsSorted.map(b => [
                     (b.customers as any)?.name ?? '—',
-                    <Badge label={(BUDGET_STATUS as any)[b.status]?.label ?? b.status} color={(BUDGET_STATUS as any)[b.status]?.color ?? '#9CA3AF'} />,
-                    <span className="font-semibold">{fmt(b.total)}</span>,
+                    <Badge key="status" label={(BUDGET_STATUS as any)[b.status]?.label ?? b.status} color={(BUDGET_STATUS as any)[b.status]?.color ?? '#9CA3AF'} />,
+                    <span key="val" className="font-semibold">{fmt(b.total)}</span>,
                     b.created_at?.slice(0,10)?.split('-').reverse().join('/') ?? '—',
                   ])}
                 />
