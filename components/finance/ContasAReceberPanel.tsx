@@ -8,7 +8,7 @@ import { ptBR } from 'date-fns/locale'
 import { clsx } from 'clsx'
 import {
   ChevronDown, ChevronUp, Wallet, AlertTriangle, Clock3,
-  MoreVertical, CheckCircle2, History, ExternalLink, ListTree, Banknote,
+  MoreVertical, CheckCircle2, History, ExternalLink, ListTree, Banknote, CreditCard,
 } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils/format'
 import { fetchOrderReceivables, type OrderReceivable, type ReceivableStatus } from '@/lib/orders/receivables'
@@ -19,13 +19,16 @@ import { GerarCobrancaModal } from '@/components/finance/GerarCobrancaModal'
 
 type SupabaseClient = any
 
-const STATUS_FILTERS: { value: ReceivableStatus | 'todos'; label: string }[] = [
+type PanelFilter = ReceivableStatus | 'todos' | 'cartao'
+
+const STATUS_FILTERS: { value: PanelFilter; label: string }[] = [
   { value: 'todos',     label: 'Todos' },
   { value: 'a_receber', label: 'A Receber' },
   { value: 'parcial',   label: 'Parcial' },
   { value: 'vencido',   label: 'Vencido' },
   { value: 'recebido',  label: 'Recebido' },
   { value: 'cancelado', label: 'Cancelado' },
+  { value: 'cartao',    label: 'Cartão de Crédito' },
 ]
 
 const BADGE_CLASS: Record<ReceivableStatus, string> = {
@@ -57,7 +60,7 @@ function fmtDue(dueDate: string | null, status: ReceivableStatus): string {
 export function ContasAReceberPanel({ companyId, supabase }: { companyId: string | null; supabase: SupabaseClient }) {
   const router = useRouter()
   const [expanded, setExpanded] = useState(true)
-  const [statusFilter, setStatusFilter] = useState<ReceivableStatus | 'todos'>('todos')
+  const [statusFilter, setStatusFilter] = useState<PanelFilter>('todos')
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [receberFor, setReceberFor] = useState<OrderReceivable | null>(null)
   const [receberInstallmentId, setReceberInstallmentId] = useState<string | null>(null)
@@ -77,9 +80,15 @@ export function ContasAReceberPanel({ companyId, supabase }: { companyId: string
   const totalParcial   = parciais.reduce((s, r) => s + r.balance, 0)
   const vencidos        = open.filter(r => r.status === 'vencido')
   const totalVencido    = vencidos.reduce((s, r) => s + r.balance, 0)
+  /* Parcelas de cartão ainda não vencidas — agendadas pra cair num mês futuro,
+     não "atrasadas". Mostrado à parte pra não parecer dinheiro que já devia
+     ter entrado (ver pedido da Jessica: cartão parcelado confunde o total). */
+  const cartaoAgendado = open.filter(r => r.paymentMethod === 'cartao_credito' && r.status !== 'vencido')
+  const totalCartaoAgendado = cartaoAgendado.reduce((s, r) => s + r.balance, 0)
 
   const visibleRows = (receivables ?? []).filter(r => {
     if (statusFilter === 'todos') return r.status !== 'recebido' && r.status !== 'cancelado'
+    if (statusFilter === 'cartao') return r.paymentMethod === 'cartao_credito' && r.status !== 'recebido' && r.status !== 'cancelado'
     return r.status === statusFilter
   })
 
@@ -115,7 +124,7 @@ export function ContasAReceberPanel({ companyId, supabase }: { companyId: string
 
       {expanded && (
         <div className="px-4 pb-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div className="rounded-xl bg-primary-50 dark:bg-primary/10 border border-primary/20 p-3">
               <div className="flex items-center gap-1.5 text-[10px] text-text-muted uppercase tracking-wide mb-1">
                 <Wallet size={11} /> Total a Receber
@@ -136,6 +145,22 @@ export function ContasAReceberPanel({ companyId, supabase }: { companyId: string
               <p className="text-lg font-bold text-red-700 dark:text-red-400">{formatCurrency(totalVencido)}</p>
               <p className="text-[10px] text-text-muted mt-0.5">{vencidos.length} pedido(s)</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setStatusFilter(statusFilter === 'cartao' ? 'todos' : 'cartao')}
+              className={clsx(
+                'rounded-xl border p-3 text-left transition-colors',
+                statusFilter === 'cartao'
+                  ? 'bg-primary/10 border-primary/40'
+                  : 'bg-sky-50 dark:bg-sky-900/10 border-sky-200/50 dark:border-sky-800/20 hover:border-sky-300 dark:hover:border-sky-700'
+              )}
+            >
+              <div className="flex items-center gap-1.5 text-[10px] text-text-muted uppercase tracking-wide mb-1">
+                <CreditCard size={11} /> Parcelas de Cartão a Cair
+              </div>
+              <p className="text-lg font-bold text-sky-700 dark:text-sky-400">{formatCurrency(totalCartaoAgendado)}</p>
+              <p className="text-[10px] text-text-muted mt-0.5">{cartaoAgendado.length} pedido(s) · ainda não é atraso</p>
+            </button>
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1">
