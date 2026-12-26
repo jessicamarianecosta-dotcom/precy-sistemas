@@ -996,7 +996,7 @@ export default function FinanceiroPage() {
                               <SIcon size={9} /> {status.label}
                             </span>
                           </div>
-                          <p className="text-sm font-semibold text-text-primary dark:text-stone-100 leading-snug break-words">
+                          <p className="text-sm font-semibold text-text-primary dark:text-stone-100 leading-snug line-clamp-2" title={t.description || (t.type === 'income' ? 'Receita' : 'Despesa')}>
                             {t.description || (t.type === 'income' ? 'Receita' : 'Despesa')}
                             {t.forecast
                               ? <span className="ml-1.5 text-[10px] font-semibold text-primary">· Previsão</span>
@@ -1004,20 +1004,20 @@ export default function FinanceiroPage() {
                               <span className="ml-1.5 text-[10px] font-normal text-text-muted">· {t.installment_number}/{t.installments}</span>
                             )}
                           </p>
-                          <div className="flex items-center gap-3 mt-0.5">
-                            <span className="text-xs text-text-muted">
+                          <div className="flex items-center gap-3 mt-0.5 flex-wrap">
+                            <span className="text-xs text-text-muted flex-shrink-0">
                               {format(parseISO(t.date), 'dd/MM/yyyy', { locale: ptBR })}
                             </span>
                             {t.client_name && (
-                              <span className="text-xs text-text-muted flex items-center gap-0.5">
-                                <User size={9} /> {t.client_name}
+                              <span className="text-xs text-text-muted flex items-center gap-0.5 min-w-0 max-w-full truncate">
+                                <User size={9} className="flex-shrink-0" /> <span className="truncate">{t.client_name}</span>
                               </span>
                             )}
                             {t.supplier_name && (
-                              <span className="text-xs text-text-muted flex items-center gap-1">
-                                <Truck size={9} /> {t.supplier_name}
+                              <span className="text-xs text-text-muted flex items-center gap-1 min-w-0 max-w-full">
+                                <Truck size={9} className="flex-shrink-0" /> <span className="truncate">{t.supplier_name}</span>
                                 {!t.supplier_id && (
-                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800">Manual</span>
+                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 flex-shrink-0">Manual</span>
                                 )}
                               </span>
                             )}
@@ -1057,11 +1057,22 @@ export default function FinanceiroPage() {
 
               {/* Desktop table */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full table-fixed">
+                  <colgroup>
+                    <col className="w-[88px]" />
+                    <col />
+                    <col className="w-[110px]" />
+                    <col className="w-[128px]" />
+                    <col className="w-[120px]" />
+                    <col className="w-[110px]" />
+                    <col className="w-[120px]" />
+                    <col className="w-[100px]" />
+                    <col className="w-[190px]" />
+                  </colgroup>
                   <thead>
                     <tr className="border-b border-border dark:border-border-dark">
                       {['Data','Descrição','Categoria','Centro de Custo','Fornecedor','Status','Cliente','Valor','Ações'].map(h => (
-                        <th key={h} className="text-left text-[11px] font-semibold text-text-muted uppercase tracking-wider p-4 whitespace-nowrap">{h}</th>
+                        <th key={h} title={h} className="text-left text-[11px] font-semibold text-text-muted uppercase tracking-wider p-4 truncate">{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -1071,14 +1082,15 @@ export default function FinanceiroPage() {
                       const status = getStatusInfo(t.type, t.status)
                       const SIcon  = status.icon
                       const cc     = getCostCenter(t.cost_center_id)
+                      const descriptionText = t.description || (t.type === 'income' ? 'Receita' : 'Despesa')
                       return (
                         <tr key={t.id} className="border-b border-border dark:border-border-dark last:border-0 hover:bg-primary-50/20 dark:hover:bg-white/[0.02] transition-colors group">
                           <td className="p-4 text-sm text-text-secondary dark:text-stone-300 whitespace-nowrap">
                             {format(parseISO(t.date), 'dd/MM/yy', { locale: ptBR })}
                           </td>
-                          <td className="p-4 max-w-[220px]">
-                            <p className="text-sm font-medium text-text-primary dark:text-stone-100 leading-snug break-words">
-                              {t.description || (t.type === 'income' ? 'Receita' : 'Despesa')}
+                          <td className="p-4 align-top">
+                            <p className="text-sm font-medium text-text-primary dark:text-stone-100 leading-snug line-clamp-2" title={descriptionText}>
+                              {descriptionText}
                               {t.forecast
                                 ? <span className="ml-1.5 text-[10px] font-semibold text-primary">· Previsão</span>
                                 : t.installment_number && (
@@ -1092,19 +1104,19 @@ export default function FinanceiroPage() {
                             )}
                           </td>
                           <td className="p-4">
-                            <span className={clsx('text-[11px] font-semibold px-2 py-1 rounded-full whitespace-nowrap', cat?.color ?? 'bg-stone-100 text-stone-600')}>
+                            <span className={clsx('text-[11px] font-semibold px-2 py-1 rounded-full truncate block w-fit max-w-full', cat?.color ?? 'bg-stone-100 text-stone-600')} title={cat?.label ?? t.category}>
                               {cat?.label ?? t.category}
                             </span>
                           </td>
-                          <td className="p-4 text-sm text-text-secondary dark:text-stone-400 whitespace-nowrap">
+                          <td className="p-4 text-sm text-text-secondary dark:text-stone-400 truncate" title={cc ? cc.name : undefined}>
                             {cc ? <>{cc.icon} {cc.name}</> : '—'}
                           </td>
-                          <td className="p-4 text-sm text-text-secondary dark:text-stone-400 whitespace-nowrap">
+                          <td className="p-4 text-sm text-text-secondary dark:text-stone-400 truncate" title={t.supplier_name || undefined}>
                             {t.supplier_name ? (
-                              <span className="flex items-center gap-1.5">
-                                {t.supplier_name}
+                              <span className="inline-flex items-center gap-1.5 max-w-full">
+                                <span className="truncate">{t.supplier_name}</span>
                                 {!t.supplier_id && (
-                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-text-muted">Manual</span>
+                                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-text-muted flex-shrink-0">Manual</span>
                                 )}
                               </span>
                             ) : '—'}
@@ -1114,32 +1126,32 @@ export default function FinanceiroPage() {
                               <SIcon size={10} /> {status.label}
                             </span>
                           </td>
-                          <td className="p-4 text-sm text-text-secondary dark:text-stone-400">
+                          <td className="p-4 text-sm text-text-secondary dark:text-stone-400 truncate" title={t.client_name || undefined}>
                             {t.client_name || '—'}
                           </td>
                           <td className="p-4 whitespace-nowrap">
                             <div className="flex items-center gap-1">
                               {t.type === 'income'
-                                ? <ArrowUpRight size={14} className="text-success-dark dark:text-green-400" />
-                                : <ArrowDownRight size={14} className="text-error dark:text-red-400" />}
+                                ? <ArrowUpRight size={14} className="text-success-dark dark:text-green-400 flex-shrink-0" />
+                                : <ArrowDownRight size={14} className="text-error dark:text-red-400 flex-shrink-0" />}
                               <span className={clsx('text-sm font-bold', t.type === 'income' ? 'text-success-dark dark:text-green-400' : 'text-error dark:text-red-400')}>
                                 {fmt(t.amount)}
                               </span>
                             </div>
                           </td>
                           <td className="p-4">
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <div className="flex items-center justify-end gap-0.5 whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity">
                               {t.type === 'income' && !t.forecast && ['pending','partial','overdue'].includes(t.status ?? '') && (
                                 <button onClick={() => openConfirm(t)}
                                   title="Receber"
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-success-dark dark:text-green-400 hover:bg-success-light dark:hover:bg-success/10 transition-colors">
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-success-dark dark:text-green-400 hover:bg-success-light dark:hover:bg-success/10 transition-colors whitespace-nowrap flex-shrink-0">
                                   <HandCoins size={13}/> Receber
                                 </button>
                               )}
                               {t.type === 'expense' && ['to_pay','due'].includes(t.status ?? '') && (
                                 <button onClick={() => openConfirm(t)}
                                   title="Pagar"
-                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-error dark:text-red-400 hover:bg-error-light dark:hover:bg-error/10 transition-colors">
+                                  className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-error dark:text-red-400 hover:bg-error-light dark:hover:bg-error/10 transition-colors whitespace-nowrap flex-shrink-0">
                                   <Wallet size={13}/> Pagar
                                 </button>
                               )}
