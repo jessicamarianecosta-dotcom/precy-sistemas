@@ -31,7 +31,7 @@ export interface BudgetPrintItemVariation {
   id: unknown
   label: unknown
   quantity: unknown
-  unit_price: unknown
+  total_price: unknown
 }
 
 export interface BudgetPrintItem {
@@ -225,13 +225,12 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
               ${variations.map(v => {
                 const vLabel = X(v.label || `${Number(v.quantity) || 1} un.`)
                 const vQty   = Number(v.quantity) || 1
-                const vPrice = Number(v.unit_price) || 0
-                const vSub   = vQty * vPrice
+                const vSub   = Number(v.total_price) || 0
                 const isSel  = selectedVarId != null && String(v.id) === selectedVarId
                 return `
                 <div style="display:table;width:100%;padding:5px 10px;font-size:11px;${isSel ? `background:${primary}14;` : ''}border-bottom:1px solid #f2efe9;">
                   <span style="display:table-cell;color:${isSel ? '#1a1208' : '#555'};font-weight:${isSel ? '700' : '500'};">
-                    ${isSel ? '✓ ' : ''}${vLabel} <span style="color:#999;font-weight:400;">(${vQty}× ${R(vPrice)})</span>
+                    ${isSel ? '✓ ' : ''}${vLabel} <span style="color:#999;font-weight:400;">(${vQty} un.)</span>
                   </span>
                   <span style="display:table-cell;text-align:right;font-weight:700;color:${isSel ? primary : '#555'};">${R(vSub)}</span>
                 </div>`

@@ -79,8 +79,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         ?? variations.find((v: any) => v.id === item.selected_variation_id)
         ?? variations[0]
       const quantity = Number(chosen.quantity) || 1
-      const unit_price = Number(chosen.unit_price) || 0
-      const subtotal = quantity * unit_price
+      const subtotal = Number(chosen.total_price) || 0
+      const unit_price = quantity > 0 ? subtotal / quantity : 0
       itemUpdates.push({ id: item.id, quantity, unit_price, subtotal, selected_variation_id: String(chosen.id) })
       newSubtotal += subtotal
     } else {

@@ -19,7 +19,7 @@ interface BudgetItemVariationOut {
   id: string
   label: string
   quantity: number
-  unit_price: number
+  total_price: number
 }
 
 interface BudgetItemOut {
@@ -229,7 +229,7 @@ export default function OrcamentoPublicoPage() {
     if (item.variations && item.variations.length > 0) {
       const selId = selections[item.id] ?? item.selected_variation_id ?? item.variations[0].id
       const v = item.variations.find(v => v.id === selId) ?? item.variations[0]
-      return v.quantity * v.unit_price
+      return v.total_price
     }
     return item.subtotal
   }
@@ -434,9 +434,9 @@ export default function OrcamentoPublicoPage() {
                             <span className="flex items-center gap-1.5 min-w-0">
                               {isSel ? <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" /> : <span className="w-[13px] h-[13px] rounded-full border border-stone-300 dark:border-stone-600 flex-shrink-0" />}
                               <span className="break-words font-medium">{v.label || `${v.quantity} un.`}</span>
-                              <span className="text-stone-400">({v.quantity}× {formatCurrency(v.unit_price)})</span>
+                              <span className="text-stone-400">({v.quantity} un.)</span>
                             </span>
-                            <span className="font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(v.quantity * v.unit_price)}</span>
+                            <span className="font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(v.total_price)}</span>
                           </button>
                         )
                       })}

@@ -19,7 +19,7 @@ export interface EffectiveItemVariation {
   id: string
   label: string
   quantity: number
-  unit_price: number
+  total_price: number
 }
 
 export interface EffectiveItem {
