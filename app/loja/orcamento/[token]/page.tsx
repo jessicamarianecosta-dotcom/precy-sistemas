@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Image from 'next/image'
@@ -14,6 +14,13 @@ import { pixTypeLabel } from '@/lib/company/pix'
 import { formatDimDisplay } from '@/lib/utils/dimensions'
 import { getFileKind, getDownloadUrl } from '@/lib/utils/fileIcons'
 import { generatePublicBudgetPDF } from '@/lib/pdf/generatePublicBudgetPDF'
+
+interface BudgetItemVariationOut {
+  id: string
+  label: string
+  quantity: number
+  unit_price: number
+}
 
 interface BudgetItemOut {
   id: string
@@ -31,6 +38,8 @@ interface BudgetItemOut {
   measurement_unit: string | null
   technical_notes: string | null
   image: string | null
+  variations: BudgetItemVariationOut[] | null
+  selected_variation_id: string | null
 }
 
 interface BudgetOut {
@@ -182,6 +191,10 @@ export default function OrcamentoPublicoPage() {
   const [rejectReason, setRejectReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [resultMessage, setResultMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  // Variação escolhida pelo cliente por item (só itens com `variations`).
+  // Inicializada com selected_variation_id já gravado (reabriu o link) ou
+  // a 1ª variação (padrão), e o cliente pode trocar antes de aprovar.
+  const [selections, setSelections] = useState<Record<string, string>>({})
 
   const { data, isLoading, error } = useQuery<ApiResponse>({
     queryKey: ['loja-orcamento-publico', token],
@@ -194,6 +207,33 @@ export default function OrcamentoPublicoPage() {
     retry: false,
   })
 
+  // Preenche a seleção padrão (1ª variação, ou a já escolhida antes caso o
+  // cliente reabra o link) assim que os itens chegam — sem sobrescrever uma
+  // escolha que o próprio cliente já tenha feito nesta visita.
+  useEffect(() => {
+    if (!data) return
+    setSelections(prev => {
+      let changed = false
+      const next = { ...prev }
+      for (const item of data.items) {
+        if (item.variations && item.variations.length > 0 && !next[item.id]) {
+          next[item.id] = item.selected_variation_id ?? item.variations[0].id
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [data])
+
+  function effectiveItemSubtotal(item: BudgetItemOut): number {
+    if (item.variations && item.variations.length > 0) {
+      const selId = selections[item.id] ?? item.selected_variation_id ?? item.variations[0].id
+      const v = item.variations.find(v => v.id === selId) ?? item.variations[0]
+      return v.quantity * v.unit_price
+    }
+    return item.subtotal
+  }
+
   async function submitDecision(action: 'approve' | 'reject') {
     setSubmitting(true)
     try {
@@ -201,7 +241,9 @@ export default function OrcamentoPublicoPage() {
       const res = await fetch(`/api/loja/orcamento/${token}/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: action === 'reject' ? JSON.stringify({ reason: rejectReason }) : undefined,
+        body: action === 'reject'
+          ? JSON.stringify({ reason: rejectReason })
+          : JSON.stringify({ selections }),
       })
       const json = await res.json()
       if (!res.ok) {
@@ -242,9 +284,21 @@ export default function OrcamentoPublicoPage() {
   const finalized = b.status === 'approved' || b.status === 'converted' || b.status === 'rejected'
   const canDecide = !finalized && !resultMessage
 
+  // Enquanto o cliente ainda pode decidir, o total exibido reflete a variação
+  // escolhida em cada item (pode mudar antes de aprovar). Depois de
+  // aprovado/convertido, usa o total já gravado (a conversão em pedido já
+  // consolidou o valor da variação escolhida).
+  const hasAnyVariation = items.some(i => (i.variations?.length ?? 0) > 0)
+  const effectiveSubtotal = canDecide && hasAnyVariation
+    ? items.reduce((s, i) => s + effectiveItemSubtotal(i), 0)
+    : b.subtotal
+  const effectiveTotal = canDecide && hasAnyVariation
+    ? Math.max(0, effectiveSubtotal + (Number(b.delivery_fee) || 0) - (Number(b.discount) || 0))
+    : b.total
+
   const sig = b.pay_condition === 'entrada' ? Number(b.signal_amount) || 0 : 0
-  const sigPct = sig > 0 && b.total > 0 ? Math.round((sig / b.total) * 1000) / 10 : 0
-  const remaining = Math.max(0, b.total - sig)
+  const sigPct = sig > 0 && effectiveTotal > 0 ? Math.round((sig / effectiveTotal) * 1000) / 10 : 0
+  const remaining = Math.max(0, effectiveTotal - sig)
 
   const hasPaymentOrDelivery = !!(b.payment_method || b.pay_condition || b.delivery_type || b.production_days || b.delivery_days)
   const hasClientInfo = !!(b.customer_name || b.customer_phone || b.customer_email || b.customer_cpf_cnpj || b.customer_city || b.customer_address)
@@ -334,6 +388,9 @@ export default function OrcamentoPublicoPage() {
               ? formatDimDisplay(Number(item.width), Number(item.height), item.measurement_unit || 'm')
               : null
             const finishings = (item.finishings ?? []).filter(Boolean)
+            const hasVariations = (item.variations?.length ?? 0) > 0
+            const selectedVarId = hasVariations ? (selections[item.id] ?? item.selected_variation_id ?? item.variations![0].id) : null
+            const itemSubtotal = effectiveItemSubtotal(item)
             return (
               <div key={item.id} className="flex gap-3 p-4">
                 <span className="text-xs text-stone-300 dark:text-stone-600 w-4 flex-shrink-0 pt-0.5">{idx + 1}</span>
@@ -349,7 +406,7 @@ export default function OrcamentoPublicoPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-medium text-sm break-words">{item.name}</p>
-                    <p className="text-sm font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(item.subtotal)}</p>
+                    <p className="text-sm font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(itemSubtotal)}</p>
                   </div>
                   {item.variant_label && <p className="text-xs text-stone-500 break-words mt-0.5">{item.variant_label}</p>}
                   {item.description && <p className="text-xs text-stone-500 mt-0.5 break-words">{item.description}</p>}
@@ -357,9 +414,38 @@ export default function OrcamentoPublicoPage() {
                   {finishings.length > 0 && <p className="text-xs text-stone-500 mt-1 break-words">✂ Acabamento: {finishings.join(' · ')}</p>}
                   {item.finishing_type && <p className="text-xs text-stone-500 mt-1 break-words">📦 Finalização: {item.finishing_type}</p>}
                   {item.technical_notes && <p className="text-xs text-stone-500 italic mt-1 break-words">ℹ {item.technical_notes}</p>}
-                  <p className="text-xs text-stone-500 mt-1">
-                    {item.quantity}x {formatCurrency(item.unit_price)}
-                  </p>
+                  {hasVariations ? (
+                    <div className="mt-2 space-y-1.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">Escolha uma opção</p>
+                      {item.variations!.map(v => {
+                        const isSel = v.id === selectedVarId
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            disabled={!canDecide}
+                            onClick={() => setSelections(prev => ({ ...prev, [item.id]: v.id }))}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left text-xs transition-colors ${
+                              isSel
+                                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-600'
+                                : 'border-stone-200 dark:border-stone-700 hover:border-stone-300 dark:hover:border-stone-600'
+                            } ${canDecide ? '' : 'cursor-default'}`}
+                          >
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              {isSel ? <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" /> : <span className="w-[13px] h-[13px] rounded-full border border-stone-300 dark:border-stone-600 flex-shrink-0" />}
+                              <span className="break-words font-medium">{v.label || `${v.quantity} un.`}</span>
+                              <span className="text-stone-400">({v.quantity}× {formatCurrency(v.unit_price)})</span>
+                            </span>
+                            <span className="font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(v.quantity * v.unit_price)}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-stone-500 mt-1">
+                      {item.quantity}x {formatCurrency(item.unit_price)}
+                    </p>
+                  )}
                 </div>
               </div>
             )
@@ -369,7 +455,7 @@ export default function OrcamentoPublicoPage() {
         {/* Totais e condições */}
         <div className="bg-white dark:bg-stone-900 rounded-xl p-4 shadow-sm space-y-1.5 text-sm">
           <div className="flex justify-between text-stone-500 dark:text-stone-400">
-            <span>Subtotal</span><span>{formatCurrency(b.subtotal)}</span>
+            <span>Subtotal</span><span>{formatCurrency(effectiveSubtotal)}</span>
           </div>
           {b.discount > 0 && (
             <div className="flex justify-between text-stone-500 dark:text-stone-400">
@@ -382,7 +468,7 @@ export default function OrcamentoPublicoPage() {
             </div>
           )}
           <div className="flex justify-between text-lg font-bold pt-1.5 border-t border-stone-100 dark:border-stone-800">
-            <span>Total</span><span>{formatCurrency(b.total)}</span>
+            <span>Total</span><span>{formatCurrency(effectiveTotal)}</span>
           </div>
 
           {sig > 0 && (

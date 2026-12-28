@@ -27,6 +27,13 @@ export const D = (iso?: string | null) => {
 export const X = (s: unknown) =>
   String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')
 
+export interface BudgetPrintItemVariation {
+  id: unknown
+  label: unknown
+  quantity: unknown
+  unit_price: unknown
+}
+
 export interface BudgetPrintItem {
   name: unknown
   description?: unknown
@@ -39,6 +46,8 @@ export interface BudgetPrintItem {
   finishings?: unknown[] | null
   finishing_type?: unknown
   technical_notes?: unknown
+  variations?: BudgetPrintItemVariation[] | null
+  selected_variation_id?: unknown
 }
 
 export interface BudgetPrintArtFile {
@@ -208,6 +217,27 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
         const finTHTML = finT.startsWith('Outros: ')
           ? `Outros: <span style="font-style:italic;">${X(finT.slice(8))}</span>`
           : X(finT)
+        /* Variações de quantidade/valor — aparecem sempre abertas (sem clique) para o cliente comparar */
+        const variations = Array.isArray(item.variations) ? item.variations : []
+        const selectedVarId = item.selected_variation_id != null ? String(item.selected_variation_id) : null
+        const variationsHTML = variations.length > 0 ? `
+            <div style="margin-top:7px;border:1px solid #ede9e3;border-radius:6px;overflow:hidden;">
+              ${variations.map(v => {
+                const vLabel = X(v.label || `${Number(v.quantity) || 1} un.`)
+                const vQty   = Number(v.quantity) || 1
+                const vPrice = Number(v.unit_price) || 0
+                const vSub   = vQty * vPrice
+                const isSel  = selectedVarId != null && String(v.id) === selectedVarId
+                return `
+                <div style="display:table;width:100%;padding:5px 10px;font-size:11px;${isSel ? `background:${primary}14;` : ''}border-bottom:1px solid #f2efe9;">
+                  <span style="display:table-cell;color:${isSel ? '#1a1208' : '#555'};font-weight:${isSel ? '700' : '500'};">
+                    ${isSel ? '✓ ' : ''}${vLabel} <span style="color:#999;font-weight:400;">(${vQty}× ${R(vPrice)})</span>
+                  </span>
+                  <span style="display:table-cell;text-align:right;font-weight:700;color:${isSel ? primary : '#555'};">${R(vSub)}</span>
+                </div>`
+              }).join('')}
+            </div>
+            ${selectedVarId ? '' : `<div style="font-size:9.5px;color:#aaa;margin-top:2px;font-style:italic;">O cliente escolhe uma opção ao aprovar pelo link do orçamento.</div>`}` : ''
         return `
         <tr style="background:${bg};page-break-inside:avoid;">
           <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;color:#aaa;font-size:11px;text-align:center;width:28px;vertical-align:top;">${idx+1}</td>
@@ -218,6 +248,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
             ${fins.length > 0 ? `<div style="font-size:10.5px;color:#6b7280;margin-top:3px;">✂ Acabamento: ${fins.map(X).join(' · ')}</div>` : ''}
             ${finT ? `<div style="font-size:10.5px;color:#6b7280;margin-top:2px;">📦 Finalização: ${finTHTML}</div>` : ''}
             ${obs ? `<div style="font-size:10px;color:#9a8a7a;margin-top:3px;font-style:italic;">ℹ ${X(obs)}</div>` : ''}
+            ${variationsHTML}
           </td>
           <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;text-align:center;font-size:12.5px;color:#333;width:52px;vertical-align:top;">${qty}</td>
           <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12.5px;color:#555;width:92px;vertical-align:top;">${R(up)}</td>

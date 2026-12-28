@@ -33,6 +33,11 @@ import { Paperclip } from 'lucide-react'
 import { VariantPickerModal, type VariantSelection } from '@/components/produtos/VariantPickerModal'
 import { useProductsWithVariants } from '@/hooks/useProductsWithVariants'
 
+// Variação de QUANTIDADE/VALOR dentro de um mesmo item (ex.: "10 kits",
+// "20 kits", "30 kits" do mesmo produto) — não confundir com variant_id/
+// variant_label abaixo, que é a variação de PRODUTO do catálogo (cor,
+// tamanho etc). As duas são independentes e podem coexistir.
+interface BudgetItemVariation { id: string; label: string; quantity: number; unit_price: number }
 interface BudgetItem {
   id: string; type: 'product'|'service'|'manual'; name: string
   description: string; quantity: number; unit_price: number
@@ -45,6 +50,10 @@ interface BudgetItem {
   price_per_m2?: number
   // Variação escolhida (produto com variações)
   variant_id?: string; variant_label?: string; unit_cost?: number
+  // Variações de quantidade/valor do item (opcional). Quando presente,
+  // quantity/unit_price/subtotal do item refletem a 1ª variação (ou a
+  // escolhida pelo cliente no link público) — nunca são editados diretamente.
+  variations?: BudgetItemVariation[]
 }
 interface NewClientData { name: string; phone: string; email: string }
 type Step = 1|2|3|4|5
@@ -296,6 +305,7 @@ export default function OrcamentosPage() {
       variant_id:      i.variant_id      ?? undefined,
       variant_label:   i.variant_label   ?? undefined,
       unit_cost:       i.unit_cost!=null ? Number(i.unit_cost) : undefined,
+      variations:      Array.isArray(i.variations) ? i.variations : undefined,
     }))
     setItems(loadedItems)
     setPersistedItemIds(new Set((bi??[]).map((i:any)=>i.id)))
@@ -377,6 +387,7 @@ export default function OrcamentosPage() {
       price_per_m2:    i.price_per_m2   ?? null,
       // só envia quando há variação (mantém compatível com itens/produtos sem variação)
       ...(i.variant_id?{variant_id:i.variant_id,variant_label:i.variant_label??null,unit_cost:i.unit_cost??null}:{}),
+      variations:      i.variations?.length ? i.variations : null,
     }
   }
   // Garante um budgetId real no banco, criando um orçamento-rascunho (status
@@ -454,6 +465,15 @@ export default function OrcamentosPage() {
     setAddMode(null)
   }
 
+  function addVariationRow(){
+    setEditItem(p=>p?{...p,variations:[...(p.variations??[]),{id:uid(),label:'',quantity:1,unit_price:0}]}:null)
+  }
+  function updateVariationRow(id:string,patch:Partial<BudgetItemVariation>){
+    setEditItem(p=>p?{...p,variations:(p.variations??[]).map(v=>v.id===id?{...v,...patch}:v)}:null)
+  }
+  function removeVariationRow(id:string){
+    setEditItem(p=>p?{...p,variations:(p.variations??[]).filter(v=>v.id!==id)}:null)
+  }
   function applySquareMeterCalc(base: BudgetItem, overrides: Partial<BudgetItem>): BudgetItem {
     const merged = {...base, ...overrides}
     const w = merged.width, h = merged.height
@@ -463,7 +483,17 @@ export default function OrcamentosPage() {
     const unit_price = area * ppm2
     return {...merged, area: area || undefined, unit_price}
   }
-  function saveEditItem(item:BudgetItem){
+  // Item com variações: quantity/unit_price "efetivos" do item sempre
+  // refletem a 1ª variação da lista (até o cliente escolher outra no link
+  // público) — nunca são digitados à mão nesse caso.
+  function withVariationsEffective(item:BudgetItem):BudgetItem{
+    const vs=item.variations
+    if(!vs||vs.length===0)return item
+    const first=vs[0]
+    return {...item,quantity:Number(first.quantity)||1,unit_price:Number(first.unit_price)||0}
+  }
+  function saveEditItem(rawItem:BudgetItem){
+    const item=withVariationsEffective(rawItem)
     const sub=item.unit_price*item.quantity*(1-item.discount/100)
     const updated={...item,subtotal:sub}
     setItems(prev=>{
@@ -1219,7 +1249,11 @@ export default function OrcamentosPage() {
                                 <div className="min-w-0">
                                   <p className="text-sm font-semibold text-text-primary dark:text-stone-100 leading-snug break-words">{item.name||'Item sem nome'}</p>
                                   {item.variant_label&&<p className="text-[11px] text-primary mt-0.5">Variação: {item.variant_label}</p>}
-                                  <p className="text-xs text-text-muted mt-0.5">{item.quantity}× {fmt(item.unit_price)}{item.discount>0&&<span className="ml-1 text-green-600 dark:text-green-400">−{item.discount}%</span>}</p>
+                                  {(item.variations?.length??0)>0?(
+                                    <p className="text-xs text-text-muted mt-0.5">{item.variations!.length} variações: {item.variations!.map(v=>v.label||`${v.quantity}×`).join(', ')}</p>
+                                  ):(
+                                    <p className="text-xs text-text-muted mt-0.5">{item.quantity}× {fmt(item.unit_price)}{item.discount>0&&<span className="ml-1 text-green-600 dark:text-green-400">−{item.discount}%</span>}</p>
+                                  )}
                                 </div>
                                 <p className="text-sm font-bold text-primary flex-shrink-0">{fmt(item.subtotal)}</p>
                               </div>
@@ -1555,9 +1589,12 @@ export default function OrcamentosPage() {
                         {items.map(item=>(
                           <div key={item.id}>
                             <div className="flex justify-between text-sm">
-                              <span className="text-text-secondary dark:text-stone-400 break-words">{item.quantity}× {item.name}</span>
+                              <span className="text-text-secondary dark:text-stone-400 break-words">{(item.variations?.length??0)>0?item.name:`${item.quantity}× ${item.name}`}</span>
                               <span className="font-medium text-text-primary dark:text-stone-100 ml-2 flex-shrink-0">{fmt(item.subtotal)}</span>
                             </div>
+                            {(item.variations?.length??0)>0&&(
+                              <p className="text-[11px] text-primary/70 dark:text-primary/60 mt-0.5">{item.variations!.length} variações — cliente escolhe no link (padrão: {item.variations![0].label||`${item.variations![0].quantity}×`})</p>
+                            )}
                             {editingBudgetId&&(
                               filesByItem[item.id]?(
                                 <p className="text-[11px] text-text-muted dark:text-stone-500 flex items-center gap-1"><Paperclip size={10}/> {filesByItem[item.id].file_name}</p>
@@ -1624,8 +1661,37 @@ export default function OrcamentosPage() {
             <div className="p-4 space-y-3 overflow-y-auto max-h-[70vh]">
               <div><label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">Nome *</label><input className="input" value={editItem.name} onChange={e=>setEditItem(p=>p?{...p,name:e.target.value}:null)}/></div>
               <div><label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">Descrição</label><input className="input text-sm" value={editItem.description} onChange={e=>setEditItem(p=>p?{...p,description:e.target.value}:null)}/></div>
-              {/* ── Toggle modo de precificação (apenas itens manuais) ── */}
-              {editItem.type==='manual'&&(
+
+              {/* ── Variações de quantidade/valor (ex.: 10, 20, 30 kits — cada uma com seu preço) ── */}
+              <div className="p-3 rounded-xl border border-border dark:border-stone-700 bg-primary-50/20 dark:bg-primary/5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-text-muted uppercase tracking-wider">Variações (opcional)</label>
+                  <button type="button" onClick={addVariationRow} className="text-[11px] font-medium text-primary hover:opacity-80 flex items-center gap-1">
+                    <Plus size={11}/>Adicionar variação
+                  </button>
+                </div>
+                {(editItem.variations?.length??0)===0?(
+                  <p className="text-[11px] text-text-muted dark:text-stone-500">Mesmo item, várias opções de quantidade e valor (ex.: &quot;10 kits&quot;, &quot;20 kits&quot;, &quot;30 kits&quot;) — o cliente escolhe uma no link do orçamento.</p>
+                ):(
+                  <div className="space-y-2">
+                    {editItem.variations!.map((v,idx)=>(
+                      <div key={v.id} className="flex items-center gap-1.5">
+                        <input className="input text-xs flex-[2]" placeholder={`Rótulo (ex.: ${(idx+1)*10} kits)`} value={v.label}
+                          onChange={e=>updateVariationRow(v.id,{label:e.target.value})}/>
+                        <input type="number" min="1" step="1" className="input text-xs w-16 text-center" placeholder="Qtd" value={v.quantity}
+                          onChange={e=>updateVariationRow(v.id,{quantity:Number(e.target.value)||1})}/>
+                        <input type="number" min="0" step="0.01" className="input text-xs w-24 text-right" placeholder="Valor" value={v.unit_price}
+                          onChange={e=>updateVariationRow(v.id,{unit_price:Number(e.target.value)||0})}/>
+                        <button type="button" onClick={()=>removeVariationRow(v.id)} className="p-1.5 rounded-lg text-text-muted hover:text-error hover:bg-error-light transition-colors flex-shrink-0"><X size={13}/></button>
+                      </div>
+                    ))}
+                    <p className="text-[10px] text-text-muted dark:text-stone-500">A 1ª variação define o valor padrão do item até o cliente escolher outra no link público.</p>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Toggle modo de precificação (apenas itens manuais, sem variações) ── */}
+              {editItem.type==='manual'&&(editItem.variations?.length??0)===0&&(
                 <div>
                   <label className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">Modo de precificação</label>
                   <div className="flex gap-2">
@@ -1644,7 +1710,7 @@ export default function OrcamentosPage() {
               )}
 
               {/* ── MODO: VALOR FIXO ── */}
-              {(editItem.pricing_mode??'fixed')!=='square_meter'&&(
+              {(editItem.variations?.length??0)===0&&(editItem.pricing_mode??'fixed')!=='square_meter'&&(
                 <>
                   <div className="grid grid-cols-3 gap-3">
                     <div><label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">Qtd</label><input type="number" min="1" step="1" className="input text-sm" value={editItem.quantity} onChange={e=>setEditItem(p=>p?{...p,quantity:Number(e.target.value)}:null)}/></div>
@@ -1726,7 +1792,7 @@ export default function OrcamentosPage() {
               )}
 
               {/* ── MODO: CALCULAR POR M² ── */}
-              {(editItem.pricing_mode??'fixed')==='square_meter'&&(()=>{
+              {(editItem.variations?.length??0)===0&&(editItem.pricing_mode??'fixed')==='square_meter'&&(()=>{
                 const u=editItem.measurement_unit??'m'
                 const w=editItem.width, h=editItem.height
                 const ppm2=editItem.price_per_m2??0
@@ -1850,6 +1916,33 @@ export default function OrcamentosPage() {
                   </>
                 )
               })()}
+
+              {/* ── Item COM variações: desconto global do item + preview ── */}
+              {(editItem.variations?.length??0)>0&&(()=>{
+                const vs=editItem.variations!
+                const first=vs[0]
+                const previewSub=(Number(first.unit_price)||0)*(Number(first.quantity)||1)*(1-editItem.discount/100)
+                return(
+                  <>
+                    <div><label className="block text-xs font-medium text-text-primary dark:text-stone-200 mb-1">Desc. % (aplicado em todas as variações)</label>
+                      <input type="number" min="0" max="100" className="input text-sm" value={editItem.discount} onChange={e=>setEditItem(p=>p?{...p,discount:Number(e.target.value)}:null)}/>
+                    </div>
+                    <div className="rounded-xl border border-primary/20 bg-primary-50/60 dark:bg-primary/10 px-3 py-2.5">
+                      <p className="text-[10px] font-bold text-primary/60 uppercase tracking-widest mb-1.5">Valor padrão (1ª variação)</p>
+                      {vs.map(v=>(
+                        <div key={v.id} className="flex justify-between items-baseline text-xs py-0.5">
+                          <span className="text-text-secondary dark:text-stone-400">{v.label||'Variação sem rótulo'} — {v.quantity}× {fmt(v.unit_price)}</span>
+                          <span className="font-semibold text-text-primary dark:text-stone-200">{fmt(v.quantity*v.unit_price*(1-editItem.discount/100))}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between items-baseline border-t border-primary/10 mt-1.5 pt-1.5">
+                        <span className="text-[11px] font-bold text-text-primary dark:text-stone-200">Subtotal do orçamento (até o cliente escolher)</span>
+                        <span className="text-sm font-bold text-primary">{fmt(previewSub)}</span>
+                      </div>
+                    </div>
+                  </>
+                )
+              })()}
               {/* Acabamentos */}
               <div>
                 <label className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">Acabamentos</label>
@@ -1908,10 +2001,12 @@ export default function OrcamentosPage() {
                   value={editItem.technical_notes??''}
                   onChange={e=>setEditItem(p=>p?{...p,technical_notes:e.target.value}:null)}/>
               </div>
-              <div className="flex items-center justify-between py-2 px-3 rounded-xl bg-primary-50/50 dark:bg-primary/5">
-                <span className="text-xs text-text-muted">Subtotal</span>
-                <span className="text-sm font-bold text-primary">{fmt(editItem.unit_price*editItem.quantity*(1-editItem.discount/100))}</span>
-              </div>
+              {(editItem.variations?.length??0)===0&&(
+                <div className="flex items-center justify-between py-2 px-3 rounded-xl bg-primary-50/50 dark:bg-primary/5">
+                  <span className="text-xs text-text-muted">Subtotal</span>
+                  <span className="text-sm font-bold text-primary">{fmt(editItem.unit_price*editItem.quantity*(1-editItem.discount/100))}</span>
+                </div>
+              )}
             </div>
             <div className="p-4 flex gap-3 border-t border-border dark:border-border-dark">
               <button onClick={()=>setEditItem(null)} className="btn-secondary flex-1">Cancelar</button>
