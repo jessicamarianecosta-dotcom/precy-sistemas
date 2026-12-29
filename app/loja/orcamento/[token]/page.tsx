@@ -170,15 +170,15 @@ function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
   )
 }
 
-function paymentConditionText(b: BudgetOut): string {
+function paymentConditionText(b: BudgetOut, scale = 1): string {
   const base = b.payment_method || ''
   if (b.pay_condition === 'avista') return (base ? base + ' — ' : '') + 'À vista'
   if (b.pay_condition === 'parcelado' && b.installments && b.installments > 1) {
-    return (base ? base + ' — ' : '') + `${b.installments}x de ${formatCurrency(b.total / b.installments)}`
+    return (base ? base + ' — ' : '') + `${b.installments}x de ${formatCurrency((b.total * scale) / b.installments)}`
   }
   if (b.pay_condition === 'entrada' && b.signal_amount) {
     const pct = b.total > 0 ? Math.round((Number(b.signal_amount) / b.total) * 1000) / 10 : 0
-    return (base ? base + ' — ' : '') + `Entrada de ${formatCurrency(b.signal_amount)} (${pct}%)`
+    return (base ? base + ' — ' : '') + `Entrada de ${formatCurrency(Number(b.signal_amount) * scale)} (${pct}%)`
   }
   if (b.pay_condition === 'prazo') {
     if (b.prazo_type === 'data' && b.prazo_due_date) return 'Até ' + new Date(b.prazo_due_date).toLocaleDateString('pt-BR')
@@ -300,6 +300,16 @@ export default function OrcamentoPublicoPage() {
 
   const { budget: b, company, items, art_files: artFiles, pix, payment_conditions: pc } = data
   const requiresPaymentChoice = !!pc && (pc.pix_enabled || pc.card_enabled) && !b.payment_choice
+
+  // Quando "Cartão de crédito" está habilitado, o preço que o cliente vê (itens,
+  // subtotal, total) passa a ser o valor já com o acréscimo do cartão — o PIX
+  // aparece como desconto em relação a esse valor. Só PIX (sem cartão) não tem
+  // valor de referência mais alto para comparar, então o total exibido continua
+  // sendo o valor normal do orçamento. Isto é só apresentação: o valor original
+  // gravado no orçamento nunca muda.
+  const payDisplayScale = (pc?.card_enabled && Number(pc.original_value) > 0)
+    ? Number(pc.card_total) / Number(pc.original_value)
+    : 1
   const statusInfo = STATUS_LABELS[b.status] ?? STATUS_LABELS.sent
   const StatusIcon = statusInfo.icon
   const finalized = b.status === 'approved' || b.status === 'converted' || b.status === 'rejected'
@@ -310,14 +320,17 @@ export default function OrcamentoPublicoPage() {
   // aprovado/convertido, usa o total já gravado (a conversão em pedido já
   // consolidou o valor da variação escolhida).
   const hasAnyVariation = items.some(i => (i.variations?.length ?? 0) > 0)
-  const effectiveSubtotal = canDecide && hasAnyVariation
+  const effectiveSubtotalRaw = canDecide && hasAnyVariation
     ? items.reduce((s, i) => s + effectiveItemSubtotal(i), 0)
     : b.subtotal
-  const effectiveTotal = canDecide && hasAnyVariation
-    ? Math.max(0, effectiveSubtotal + (Number(b.delivery_fee) || 0) - (Number(b.discount) || 0))
+  const effectiveTotalRaw = canDecide && hasAnyVariation
+    ? Math.max(0, effectiveSubtotalRaw + (Number(b.delivery_fee) || 0) - (Number(b.discount) || 0))
     : b.total
+  const effectiveSubtotal = effectiveSubtotalRaw * payDisplayScale
+  const effectiveTotal = payDisplayScale !== 1 ? Number(pc!.card_total) : effectiveTotalRaw
 
-  const sig = b.pay_condition === 'entrada' ? Number(b.signal_amount) || 0 : 0
+  const sigRaw = b.pay_condition === 'entrada' ? Number(b.signal_amount) || 0 : 0
+  const sig = sigRaw * payDisplayScale
   const sigPct = sig > 0 && effectiveTotal > 0 ? Math.round((sig / effectiveTotal) * 1000) / 10 : 0
   const remaining = Math.max(0, effectiveTotal - sig)
 
@@ -411,7 +424,7 @@ export default function OrcamentoPublicoPage() {
             const finishings = (item.finishings ?? []).filter(Boolean)
             const hasVariations = (item.variations?.length ?? 0) > 0
             const selectedVarId = hasVariations ? (selections[item.id] ?? item.selected_variation_id ?? item.variations![0].id) : null
-            const itemSubtotal = effectiveItemSubtotal(item)
+            const itemSubtotal = effectiveItemSubtotal(item) * payDisplayScale
             return (
               <div key={item.id} className="flex gap-3 p-4">
                 <span className="text-xs text-stone-300 dark:text-stone-600 w-4 flex-shrink-0 pt-0.5">{idx + 1}</span>
@@ -457,14 +470,14 @@ export default function OrcamentoPublicoPage() {
                               <span className="break-words font-medium">{v.label || `${v.quantity} un.`}</span>
                               <span className="text-stone-400">({v.quantity} un.)</span>
                             </span>
-                            <span className="font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(v.total_price)}</span>
+                            <span className="font-semibold whitespace-nowrap flex-shrink-0">{formatCurrency(v.total_price * payDisplayScale)}</span>
                           </button>
                         )
                       })}
                     </div>
                   ) : (
                     <p className="text-xs text-stone-500 mt-1">
-                      {item.quantity}x {formatCurrency(item.unit_price)}
+                      {item.quantity}x {formatCurrency(item.unit_price * payDisplayScale)}
                     </p>
                   )}
                 </div>
@@ -480,12 +493,12 @@ export default function OrcamentoPublicoPage() {
           </div>
           {b.discount > 0 && (
             <div className="flex justify-between text-stone-500 dark:text-stone-400">
-              <span>Desconto</span><span>- {formatCurrency(b.discount)}</span>
+              <span>Desconto</span><span>- {formatCurrency(Number(b.discount) * payDisplayScale)}</span>
             </div>
           )}
           {!!b.delivery_fee && (
             <div className="flex justify-between text-stone-500 dark:text-stone-400">
-              <span>Frete</span><span>{formatCurrency(b.delivery_fee)}</span>
+              <span>Frete</span><span>{formatCurrency(Number(b.delivery_fee) * payDisplayScale)}</span>
             </div>
           )}
           <div className="flex justify-between text-lg font-bold pt-1.5 border-t border-stone-100 dark:border-stone-800">
@@ -507,7 +520,7 @@ export default function OrcamentoPublicoPage() {
             <div className="pt-2 space-y-1.5 text-xs text-stone-500 dark:text-stone-400 border-t border-stone-100 dark:border-stone-800 mt-1">
               {(b.payment_method || b.pay_condition) && (
                 <p className="flex items-start gap-1.5"><CreditCard size={13} className="flex-shrink-0 mt-0.5" />
-                  <span className="break-words">Pagamento: {paymentConditionText(b)}</span>
+                  <span className="break-words">Pagamento: {paymentConditionText(b, payDisplayScale)}</span>
                 </p>
               )}
               {b.delivery_type === 'pickup' ? (
@@ -548,9 +561,6 @@ export default function OrcamentoPublicoPage() {
         {pc && (pc.pix_enabled || pc.card_enabled) && (
           <div className="bg-white dark:bg-stone-900 rounded-xl p-4 shadow-sm space-y-3">
             <h3 className="text-[10px] font-bold uppercase tracking-widest text-stone-400">Formas de pagamento</h3>
-            <div className="flex justify-between text-sm text-stone-500 dark:text-stone-400">
-              <span>Valor original</span><span className="font-medium text-stone-700 dark:text-stone-200">{formatCurrency(pc.original_value)}</span>
-            </div>
 
             {b.payment_choice ? (
               <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm">
@@ -573,10 +583,12 @@ export default function OrcamentoPublicoPage() {
                       {payMethodChoice === 'pix' ? <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" /> : <span className="w-[15px] h-[15px] rounded-full border border-stone-300 dark:border-stone-600 flex-shrink-0" />}
                       <span>
                         <span className="font-semibold block">PIX à vista</span>
-                        <span className="text-xs text-stone-500">Desconto de {pc.rates.pix_discount_percent}%</span>
+                        {pc.card_enabled && (
+                          <span className="text-xs text-stone-500">Com desconto de {pc.rates.pix_discount_percent}%</span>
+                        )}
                       </span>
                     </span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">{formatCurrency(pc.pix_total)}</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">{formatCurrency(pc.card_enabled ? pc.pix_total : pc.original_value)}</span>
                   </button>
                 )}
                 {pc.card_enabled && (
@@ -592,9 +604,12 @@ export default function OrcamentoPublicoPage() {
                         {payMethodChoice === 'cartao' ? <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" /> : <span className="w-[15px] h-[15px] rounded-full border border-stone-300 dark:border-stone-600 flex-shrink-0" />}
                         <span>
                           <span className="font-semibold block">Cartão de crédito</span>
-                          <span className="text-xs text-stone-500">Acréscimo de {pc.rates.card_surcharge_percent}% — total {formatCurrency(pc.card_total)}</span>
+                          {pc.max_installments > 1 && (
+                            <span className="text-xs text-stone-500">Em até {pc.max_installments}x</span>
+                          )}
                         </span>
                       </span>
+                      <span className="font-bold whitespace-nowrap">{formatCurrency(pc.card_total)}</span>
                     </button>
                     {payMethodChoice === 'cartao' && (
                       <div className="mt-2.5 pt-2.5 border-t border-emerald-200 dark:border-emerald-800 flex flex-wrap gap-1.5">
