@@ -301,13 +301,19 @@ export default function OrcamentoPublicoPage() {
   const { budget: b, company, items, art_files: artFiles, pix, payment_conditions: pc } = data
   const requiresPaymentChoice = !!pc && (pc.pix_enabled || pc.card_enabled) && !b.payment_choice
 
-  // Quando "Cartão de crédito" está habilitado, o preço que o cliente vê (itens,
-  // subtotal, total) passa a ser o valor já com o acréscimo do cartão — o PIX
-  // aparece como desconto em relação a esse valor. Só PIX (sem cartão) não tem
-  // valor de referência mais alto para comparar, então o total exibido continua
-  // sendo o valor normal do orçamento. Isto é só apresentação: o valor original
+  // Quando a "Forma de pagamento" clássica já diz PIX ou Cartão, TODO o
+  // documento (itens, subtotal, total, entrada, saldo) reflete o valor DAQUELE
+  // método — PIX com desconto ou cartão com acréscimo — para não haver
+  // divergência entre os blocos. Quando a forma ainda não está definida (o
+  // cliente é quem vai escolher) e o cartão está habilitado, o valor "vitrine"
+  // (cartão) é usado como padrão. Isto é só apresentação: o valor original
   // gravado no orçamento nunca muda.
-  const payDisplayScale = (pc?.card_enabled && Number(pc.original_value) > 0)
+  const paymentMethodLower = String(b.payment_method ?? '').toLowerCase()
+  const payDisplayScale = (pc && paymentMethodLower.includes('pix') && pc.pix_enabled && Number(pc.original_value) > 0)
+    ? Number(pc.pix_total) / Number(pc.original_value)
+    : (pc && paymentMethodLower.includes('cart') && pc.card_enabled && Number(pc.original_value) > 0)
+    ? Number(pc.card_total) / Number(pc.original_value)
+    : (pc?.card_enabled && Number(pc.original_value) > 0)
     ? Number(pc.card_total) / Number(pc.original_value)
     : 1
   const statusInfo = STATUS_LABELS[b.status] ?? STATUS_LABELS.sent
@@ -327,7 +333,7 @@ export default function OrcamentoPublicoPage() {
     ? Math.max(0, effectiveSubtotalRaw + (Number(b.delivery_fee) || 0) - (Number(b.discount) || 0))
     : b.total
   const effectiveSubtotal = effectiveSubtotalRaw * payDisplayScale
-  const effectiveTotal = payDisplayScale !== 1 ? Number(pc!.card_total) : effectiveTotalRaw
+  const effectiveTotal = effectiveTotalRaw * payDisplayScale
 
   const sigRaw = b.pay_condition === 'entrada' ? Number(b.signal_amount) || 0 : 0
   const sig = sigRaw * payDisplayScale
