@@ -50,8 +50,11 @@ export function getBudgetItems(
   // Caminho principal: itens reais salvos em budget_items
   const enriched: EffectiveItem[] = dbItems.map((item: any) => ({
     name:             item.name             || item.products?.name        || 'Item',
+    // A descrição do PRODUTO (products.description) é editorial, só para a
+    // loja online — nunca deve aparecer em orçamento/PDF. Só a descrição
+    // própria do item do orçamento (editada manualmente) é usada aqui.
     // Variação escolhida sempre aparece, mesmo se a descrição foi editada depois
-    description:      withVariantLabel(item.description || item.products?.description || '', item.variant_label),
+    description:      withVariantLabel(item.description || '', item.variant_label),
     quantity:         Number(item.quantity)   || 1,
     unit_price:       Number(item.unit_price) || 0,
     subtotal:         Number(item.subtotal)   || 0,

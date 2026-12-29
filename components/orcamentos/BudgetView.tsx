@@ -13,7 +13,7 @@ import { formatCurrency } from '@/lib/utils/format'
 import {
   ArrowLeft, Edit2, Download, Share2, Copy, ShoppingBag, Trash2, Loader2,
   User, Package, CreditCard, Truck, Eye, CheckCircle, Clock, Send, XCircle,
-  Paperclip, ExternalLink, MessageCircle, Check, Monitor, X, Info,
+  Paperclip, ExternalLink, MessageCircle, Check, Monitor, X, Info, MoreVertical,
 } from 'lucide-react'
 import {
   isDesktopForWhatsapp, getDesktopWhatsappMode, setDesktopWhatsappMode,
@@ -61,6 +61,7 @@ export function BudgetView({ budgetId, onEdit }: Props) {
   const [markingPaid,setMarkingPaid]=useState(false)
   const [isDesktop,setIsDesktop]=useState(false)
   const [desktopWaMode,setDesktopWaModeState]=useState<DesktopWhatsappMode>('web')
+  const [showMoreMenu,setShowMoreMenu]=useState(false)
 
   useEffect(()=>{
     setIsDesktop(isDesktopForWhatsapp())
@@ -317,26 +318,55 @@ export function BudgetView({ budgetId, onEdit }: Props) {
             <p className="text-xs text-text-muted dark:text-stone-500">{customer?.name ?? 'Sem cliente'}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          <button onClick={onEdit} className="btn-primary flex items-center gap-1.5"><Edit2 size={14}/>Editar</button>
-          <button onClick={handleGeneratePDF} disabled={generating} className="btn-secondary flex items-center gap-1.5">
-            {generating?<Loader2 size={14} className="animate-spin"/>:<Download size={14}/>}PDF
+        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+          <button onClick={onEdit} title="Editar"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs sm:text-sm font-medium text-white bg-primary hover:opacity-90 transition-all flex-shrink-0">
+            <Edit2 size={14}/><span className="hidden xs:inline">Editar</span>
           </button>
-          <button onClick={openShare} className="btn-secondary flex items-center gap-1.5"><Share2 size={14}/>Compartilhar</button>
-          <button onClick={handleDuplicate} disabled={duplicating} className="btn-secondary flex items-center gap-1.5">
-            {duplicating?<Loader2 size={14} className="animate-spin"/>:<Copy size={14}/>}Duplicar
+          <button onClick={handleGeneratePDF} disabled={generating} title="Gerar PDF"
+            className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all disabled:opacity-60 flex-shrink-0">
+            {generating?<Loader2 size={14} className="animate-spin"/>:<Download size={14}/>}
           </button>
+          <button onClick={openShare} title="Compartilhar"
+            className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all flex-shrink-0">
+            <Share2 size={14}/>
+          </button>
+
           {!budget.converted_to_order_id && budget.status !== 'rejected' ? (
-            <button onClick={handleConvertToOrder} disabled={converting}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all disabled:opacity-60">
-              {converting?<Loader2 size={14} className="animate-spin"/>:<ShoppingBag size={14}/>}{converting?'Criando...':'Virar pedido'}
+            <button onClick={handleConvertToOrder} disabled={converting} title="Aprovar e criar pedido"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs sm:text-sm font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all disabled:opacity-60 flex-shrink-0">
+              {converting?<Loader2 size={14} className="animate-spin"/>:<ShoppingBag size={14}/>}
+              <span className="hidden xs:inline">{converting?'Criando...':'Virar pedido'}</span>
             </button>
           ) : budget.converted_to_order_id ? (
-            <a href={`/pedidos?open=${budget.converted_to_order_id}`} className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all">
-              <ExternalLink size={14}/>Ver pedido
+            <a href={`/pedidos?open=${budget.converted_to_order_id}`} title="Ver pedido"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs sm:text-sm font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all flex-shrink-0">
+              <ExternalLink size={14}/><span className="hidden xs:inline">Ver pedido</span>
             </a>
           ) : null}
-          <button onClick={()=>setConfirmDelete(true)} className="p-2.5 rounded-xl text-text-muted hover:text-error hover:bg-error-light transition-colors" title="Excluir"><Trash2 size={16}/></button>
+
+          {/* Ações secundárias — menu, nunca ocupam espaço extra na linha */}
+          <div className="relative flex-shrink-0">
+            <button onClick={()=>setShowMoreMenu(v=>!v)} title="Mais ações"
+              className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-muted hover:text-primary hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+              <MoreVertical size={16}/>
+            </button>
+            {showMoreMenu&&(
+              <>
+                <div className="fixed inset-0 z-10" onClick={()=>setShowMoreMenu(false)}/>
+                <div className="absolute right-0 top-full mt-1 z-20 w-44 rounded-xl border border-border dark:border-border-dark bg-white dark:bg-surface-dark shadow-modal py-1 animate-scaleIn">
+                  <button onClick={()=>{setShowMoreMenu(false);handleDuplicate()}} disabled={duplicating}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-text-secondary dark:text-stone-300 hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+                    {duplicating?<Loader2 size={13} className="animate-spin"/>:<Copy size={13}/>}Duplicar
+                  </button>
+                  <button onClick={()=>{setShowMoreMenu(false);setConfirmDelete(true)}}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs text-error hover:bg-error-light transition-colors">
+                    <Trash2 size={13}/>Excluir
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
