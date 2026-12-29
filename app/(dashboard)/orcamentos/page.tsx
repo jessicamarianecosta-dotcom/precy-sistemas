@@ -18,6 +18,7 @@ import {
   FileText, Plus, Loader2, Trash2, Download,
   CheckCircle, XCircle, Clock, Send, Edit2, Search, ShoppingBag,
   ExternalLink, Copy, Share2, MoreVertical, Check, MessageCircle, Monitor, X, Info,
+  LayoutGrid, List as ListIcon,
 } from 'lucide-react'
 import {
   isDesktopForWhatsapp, getDesktopWhatsappMode, setDesktopWhatsappMode,
@@ -55,12 +56,19 @@ export default function OrcamentosPage() {
   const [duplicatingBudget,setDuplicatingBudget]=useState<string|null>(null)
   const [openMenuId,setOpenMenuId]=useState<string|null>(null)
   const [companyData,setCompanyData]=useState<Record<string,unknown>|null>(null)
+  const [viewMode,setViewMode]=useState<'grid'|'list'>('grid')
   const menuRef=useRef<HTMLDivElement|null>(null)
 
   useEffect(()=>{
     setIsDesktop(isDesktopForWhatsapp())
     setDesktopWaModeState(getDesktopWhatsappMode())
+    const saved=localStorage.getItem('orcamentos-view-mode')
+    if(saved==='grid'||saved==='list')setViewMode(saved)
   },[])
+  function changeViewMode(mode:'grid'|'list'){
+    setViewMode(mode)
+    localStorage.setItem('orcamentos-view-mode',mode)
+  }
   useEffect(()=>{
     async function load(){
       const {data:{user}}=await supabase.auth.getUser()
@@ -318,6 +326,62 @@ export default function OrcamentosPage() {
 
   function openBudget(id:string){ router.push(`/orcamentos/${id}`) }
 
+  function renderActions(b:any){
+    const isMenuOpen=openMenuId===b.id
+    return(
+      <div className="flex items-center gap-1.5 flex-wrap" onClick={e=>e.stopPropagation()}>
+        <button onClick={()=>openBudget(b.id)} title="Editar"
+          className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all">
+          <Edit2 size={13}/><span className="hidden sm:inline">Editar</span>
+        </button>
+        <button onClick={(e)=>handleGeneratePDF(b,e)} title="Gerar PDF" disabled={generatingId===b.id}
+          className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all disabled:opacity-60">
+          {generatingId===b.id?<Loader2 size={14} className="animate-spin"/>:<Download size={14}/>}
+        </button>
+        <button onClick={(e)=>openShare(b,e)} title="Compartilhar"
+          className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all">
+          <Share2 size={14}/>
+        </button>
+
+        {!b.converted_to_order_id && b.status !== 'rejected' ? (
+          <button
+            onClick={(e)=>handleConvertToOrder(b,e)}
+            disabled={converting===b.id}
+            title="Aprovar e criar pedido"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all disabled:opacity-60 ml-auto">
+            {converting===b.id?<Loader2 size={13} className="animate-spin"/>:<ShoppingBag size={13}/>}
+            <span>{converting===b.id?'Criando...':'Pedido'}</span>
+          </button>
+        ) : b.converted_to_order_id ? (
+          <a href={`/pedidos?open=${b.converted_to_order_id}`} onClick={e=>e.stopPropagation()} title="Ver pedido"
+            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all ml-auto">
+            <ExternalLink size={13}/><span>Pedido</span>
+          </a>
+        ) : <div className="ml-auto"/>}
+
+        {/* Menu de ações secundárias */}
+        <div className="relative" ref={isMenuOpen?menuRef:undefined}>
+          <button onClick={()=>setOpenMenuId(isMenuOpen?null:b.id)} title="Mais ações"
+            className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-muted hover:text-primary hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+            <MoreVertical size={14}/>
+          </button>
+          {isMenuOpen&&(
+            <div className="absolute right-0 bottom-full mb-1 z-10 w-40 rounded-xl border border-border dark:border-border-dark bg-white dark:bg-surface-dark shadow-modal py-1 animate-scaleIn">
+              <button onClick={()=>{setOpenMenuId(null);handleDuplicateBudget(b)}} disabled={duplicatingBudget===b.id}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-text-secondary dark:text-stone-300 hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
+                {duplicatingBudget===b.id?<Loader2 size={13} className="animate-spin"/>:<Copy size={13}/>}Duplicar
+              </button>
+              <button onClick={()=>{setOpenMenuId(null);setDeleteId(b.id)}}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-error hover:bg-error-light transition-colors">
+                <Trash2 size={13}/>Excluir
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   return(
     <div className="page-enter">
       <Header title="Orçamentos" subtitle="Crie e envie orçamentos profissionais"/>
@@ -341,7 +405,29 @@ export default function OrcamentosPage() {
               </div>
             )}
           </div>
-          <button onClick={()=>router.push('/orcamentos/novo')} className="btn-primary flex items-center gap-2 flex-shrink-0 justify-center"><Plus size={16}/>Novo Orçamento</button>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-0.5 p-0.5 rounded-xl border border-border dark:border-border-dark bg-surface dark:bg-white/5">
+              <button
+                type="button"
+                onClick={()=>changeViewMode('grid')}
+                title="Ver em bloco"
+                className={clsx('inline-flex items-center justify-center h-8 w-8 rounded-lg transition-colors',
+                  viewMode==='grid' ? 'bg-white dark:bg-surface-dark text-primary shadow-sm' : 'text-text-muted hover:text-text-primary')}
+              >
+                <LayoutGrid size={15}/>
+              </button>
+              <button
+                type="button"
+                onClick={()=>changeViewMode('list')}
+                title="Ver em lista"
+                className={clsx('inline-flex items-center justify-center h-8 w-8 rounded-lg transition-colors',
+                  viewMode==='list' ? 'bg-white dark:bg-surface-dark text-primary shadow-sm' : 'text-text-muted hover:text-text-primary')}
+              >
+                <ListIcon size={15}/>
+              </button>
+            </div>
+            <button onClick={()=>router.push('/orcamentos/novo')} className="btn-primary flex items-center gap-2 justify-center"><Plus size={16}/>Novo Orçamento</button>
+          </div>
         </div>
 
         {/* ── Card informativo fiscal ── */}
@@ -364,12 +450,11 @@ export default function OrcamentosPage() {
           <div className="card p-0 overflow-hidden">
             <EmptyState icon={Search} title="Nenhum orçamento encontrado" description="Tente buscar por outro número, cliente, CPF/CNPJ, telefone, item ou valor."/>
           </div>
-        ):(
+        ):viewMode==='grid'?(
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {filteredBudgets.map((b:any)=>{
               const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
               const Ic=cfg.icon
-              const isMenuOpen=openMenuId===b.id
               return(
                 <div key={b.id}
                   onClick={()=>openBudget(b.id)}
@@ -398,55 +483,49 @@ export default function OrcamentosPage() {
                   </div>
 
                   {/* Ações — nunca ultrapassam o card, quebram em linhas quando preciso */}
-                  <div className="mt-auto px-3 pb-3 pt-2 border-t border-border dark:border-border-dark flex items-center gap-1.5 flex-wrap" onClick={e=>e.stopPropagation()}>
-                    <button onClick={()=>openBudget(b.id)} title="Editar"
-                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all">
-                      <Edit2 size={13}/><span className="hidden sm:inline">Editar</span>
-                    </button>
-                    <button onClick={(e)=>handleGeneratePDF(b,e)} title="Gerar PDF" disabled={generatingId===b.id}
-                      className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all disabled:opacity-60">
-                      {generatingId===b.id?<Loader2 size={14} className="animate-spin"/>:<Download size={14}/>}
-                    </button>
-                    <button onClick={(e)=>openShare(b,e)} title="Compartilhar"
-                      className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-secondary dark:text-stone-300 border border-border dark:border-border-dark hover:border-primary hover:text-primary transition-all">
-                      <Share2 size={14}/>
-                    </button>
+                  <div className="mt-auto px-3 pb-3 pt-2 border-t border-border dark:border-border-dark">
+                    {renderActions(b)}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ):(
+          <div className="card p-0 overflow-hidden divide-y divide-border dark:divide-border-dark">
+            {filteredBudgets.map((b:any)=>{
+              const cfg=STATUS_CONFIG[b.status]??STATUS_CONFIG.draft
+              const Ic=cfg.icon
+              return(
+                <div key={b.id}
+                  onClick={()=>openBudget(b.id)}
+                  className="group flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 px-4 py-3 hover:bg-primary-50/50 dark:hover:bg-white/[0.03] transition-colors cursor-pointer">
 
-                    {!b.converted_to_order_id && b.status !== 'rejected' ? (
-                      <button
-                        onClick={(e)=>handleConvertToOrder(b,e)}
-                        disabled={converting===b.id}
-                        title="Aprovar e criar pedido"
-                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all disabled:opacity-60 ml-auto">
-                        {converting===b.id?<Loader2 size={13} className="animate-spin"/>:<ShoppingBag size={13}/>}
-                        <span>{converting===b.id?'Criando...':'Pedido'}</span>
-                      </button>
-                    ) : b.converted_to_order_id ? (
-                      <a href={`/pedidos?open=${b.converted_to_order_id}`} onClick={e=>e.stopPropagation()} title="Ver pedido"
-                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-success-dark dark:text-success bg-success-light dark:bg-success/10 hover:bg-success/20 transition-all ml-auto">
-                        <ExternalLink size={13}/><span>Pedido</span>
-                      </a>
-                    ) : <div className="ml-auto"/>}
+                  <div className="flex items-center gap-2 sm:w-28 flex-shrink-0">
+                    <p className="text-[11px] font-mono font-semibold text-primary tracking-wide">{b.budget_number||'—'}</p>
+                  </div>
 
-                    {/* Menu de ações secundárias */}
-                    <div className="relative" ref={isMenuOpen?menuRef:undefined}>
-                      <button onClick={()=>setOpenMenuId(isMenuOpen?null:b.id)} title="Mais ações"
-                        className="inline-flex items-center justify-center h-9 w-9 rounded-xl text-text-muted hover:text-primary hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
-                        <MoreVertical size={14}/>
-                      </button>
-                      {isMenuOpen&&(
-                        <div className="absolute right-0 bottom-full mb-1 z-10 w-40 rounded-xl border border-border dark:border-border-dark bg-white dark:bg-surface-dark shadow-modal py-1 animate-scaleIn">
-                          <button onClick={()=>{setOpenMenuId(null);handleDuplicateBudget(b)}} disabled={duplicatingBudget===b.id}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-xs text-text-secondary dark:text-stone-300 hover:bg-primary-50 dark:hover:bg-white/5 transition-colors">
-                            {duplicatingBudget===b.id?<Loader2 size={13} className="animate-spin"/>:<Copy size={13}/>}Duplicar
-                          </button>
-                          <button onClick={()=>{setOpenMenuId(null);setDeleteId(b.id)}}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-xs text-error hover:bg-error-light transition-colors">
-                            <Trash2 size={13}/>Excluir
-                          </button>
-                        </div>
+                  <div className="flex-1 min-w-[160px]">
+                    <p className="text-sm font-semibold text-text-primary dark:text-stone-100 leading-snug break-words line-clamp-1">{(b.customers as any)?.name??'Sem cliente'}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className={clsx('inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0',cfg.badge)}>
+                        <Ic size={9}/>{cfg.label}
+                      </span>
+                      {b.converted_to_order_id && (
+                        <a href={`/pedidos?open=${b.converted_to_order_id}`} onClick={e=>e.stopPropagation()} className="inline-flex items-center gap-1 text-[10px] font-medium text-success-dark dark:text-success bg-success-light dark:bg-success/10 px-2 py-0.5 rounded-full hover:opacity-80 transition-opacity">
+                          <CheckCircle size={9}/> Pedido criado
+                        </a>
                       )}
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-start sm:w-32 flex-shrink-0 gap-2">
+                    <p className="text-sm font-bold text-primary">{fmt(Number(b.total))}</p>
+                    <p className="text-[11px] text-text-muted dark:text-stone-500 sm:hidden">{b.valid_until?`até ${format(new Date(b.valid_until),'dd/MM',{locale:ptBR})}`:''}</p>
+                  </div>
+                  <p className="hidden sm:block text-[11px] text-text-muted dark:text-stone-500 sm:w-20 flex-shrink-0">{b.valid_until?`até ${format(new Date(b.valid_until),'dd/MM',{locale:ptBR})}`:''}</p>
+
+                  <div className="flex-shrink-0 sm:ml-auto">
+                    {renderActions(b)}
                   </div>
                 </div>
               )
