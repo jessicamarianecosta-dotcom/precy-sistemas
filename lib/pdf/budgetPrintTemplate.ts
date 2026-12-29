@@ -463,7 +463,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
     border-radius:0 8px 8px 0;padding:9px 14px;
     display:flex;align-items:center;gap:16px;page-break-inside:avoid;}
   .pix-info{flex:1;min-width:0;}
-  .pix-qr{flex-shrink:0;width:74px;height:74px;border-radius:6px;border:1px solid #ede9e3;background:#fff;}
+  .pix-qr{flex-shrink:0;width:92px;height:92px;border-radius:6px;border:1px solid #ede9e3;background:#fff;}
   .pix-badge{display:inline-block;background:${primary};color:#fff;font-size:9px;
     font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
     padding:3px 10px;border-radius:20px;margin-bottom:6px;}
