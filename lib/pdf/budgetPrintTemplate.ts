@@ -203,6 +203,21 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   const bSigDisp = bSig * payScale
   const bRemDisp = Math.max(0, bTotDisp - bSigDisp)
 
+  /* ── Base de cálculo da condição clássica (Forma/Entrada/Saldo) ──
+     Quando a "Forma de pagamento" já diz explicitamente PIX ou Cartão, a
+     entrada/saldo (e o parcelamento clássico) devem ser calculados em cima
+     do valor DAQUELE método (PIX com desconto ou cartão com acréscimo), e
+     não do valor "vitrine" (cartão) usado no painel financeiro acima. */
+  const bPayLower = String(bPay ?? '').toLowerCase()
+  const classicBasisTotal = bPayCondSnapshot && bPayLower.includes('pix') && bPayCondSnapshot.pix_enabled
+    ? Number(bPayCondSnapshot.pix_total)
+    : bPayCondSnapshot && bPayLower.includes('cart') && bPayCondSnapshot.card_enabled
+    ? Number(bPayCondSnapshot.card_total)
+    : bTotDisp
+  const sigPctRaw = bTot > 0 ? bSig / bTot : 0
+  const classicSigValue = classicBasisTotal * sigPctRaw
+  const classicRemValue = Math.max(0, classicBasisTotal - classicSigValue)
+
   /* ── Cliente ── */
   const cName  = X(cust.name     ?? '—')
   const cPhone = X(cust.phone    ?? '')
@@ -689,10 +704,10 @@ ${(bPay || bPayCond || bPixKey || (bPayCondSnapshot && bPayCondSnapshot.card_ena
         if (bPayCond === 'avista')
           return (base ? base + ' — ' : '') + 'À vista'
         if (bPayCond === 'parcelado' && bInstall > 1)
-          return (base ? base + ' — ' : '') + bInstall + 'x de ' + R((bTotDisp) / bInstall)
+          return (base ? base + ' — ' : '') + bInstall + 'x de ' + R(classicBasisTotal / bInstall)
         if (bPayCond === 'entrada' && bSig > 0) {
-          const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
-          return (base ? base + ' — ' : '') + 'Entrada de ' + R(bSigDisp) + ' (' + pct + '%)'
+          const pct = Math.round(sigPctRaw*100*10)/10
+          return (base ? base + ' — ' : '') + 'Entrada de ' + R(classicSigValue) + ' (' + pct + '%)'
         }
         if (bPayCond === 'prazo') {
           if (bPrazoType === 'data' && bPrazoDue) return 'Até ' + bPrazoDue
@@ -708,16 +723,16 @@ ${(bPay || bPayCond || bPixKey || (bPayCondSnapshot && bPayCondSnapshot.card_ena
       <span class="cv">${bPrazoDue}</span>
     </div>` : ''}
     ${bSig > 0 ? (() => {
-      const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
+      const pct = Math.round(sigPctRaw*100*10)/10
       const remPct = Math.round((100-pct)*10)/10
       return `
     <div class="crow">
       <span class="ck">Entrada a pagar (${pct}%)</span>
-      <span class="cv" style="font-weight:600;">${R(bSigDisp)}</span>
+      <span class="cv" style="font-weight:600;">${R(classicSigValue)}</span>
     </div>
     <div class="crow">
       <span class="ck">Saldo a pagar (${remPct}%)</span>
-      <span class="cv" style="font-weight:600;">${R(bRemDisp)}</span>
+      <span class="cv" style="font-weight:600;">${R(classicRemValue)}</span>
     </div>`
     })() : ''}
   </div>` : ''}

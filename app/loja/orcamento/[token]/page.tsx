@@ -329,10 +329,22 @@ export default function OrcamentoPublicoPage() {
   const effectiveSubtotal = effectiveSubtotalRaw * payDisplayScale
   const effectiveTotal = payDisplayScale !== 1 ? Number(pc!.card_total) : effectiveTotalRaw
 
-  const sigRaw = b.pay_condition === 'entrada' ? Number(b.signal_amount) || 0 : 0
-  const sig = sigRaw * payDisplayScale
-  const sigPct = sig > 0 && effectiveTotal > 0 ? Math.round((sig / effectiveTotal) * 1000) / 10 : 0
-  const remaining = Math.max(0, effectiveTotal - sig)
+  // Quando a "Forma de pagamento" clássica já diz PIX ou Cartão, a entrada/saldo
+  // é calculada em cima do valor DAQUELE método (PIX com desconto ou cartão com
+  // acréscimo), e não do valor "vitrine" usado no total exibido acima.
+  const paymentMethodLower = String(b.payment_method ?? '').toLowerCase()
+  const classicBasisTotal = pc && paymentMethodLower.includes('pix') && pc.pix_enabled
+    ? Number(pc.pix_total)
+    : pc && paymentMethodLower.includes('cart') && pc.card_enabled
+    ? Number(pc.card_total)
+    : effectiveTotal
+  const sigPctRaw = effectiveTotalRaw > 0 && b.pay_condition === 'entrada'
+    ? (Number(b.signal_amount) || 0) / effectiveTotalRaw
+    : 0
+  const sig = classicBasisTotal * sigPctRaw
+  const sigPct = Math.round(sigPctRaw * 1000) / 10
+  const remaining = Math.max(0, classicBasisTotal - sig)
+  const classicScale = effectiveTotalRaw > 0 ? classicBasisTotal / effectiveTotalRaw : 1
 
   const hasPaymentOrDelivery = !!(b.payment_method || b.pay_condition || b.delivery_type || b.production_days || b.delivery_days)
   const hasClientInfo = !!(b.customer_name || b.customer_phone || b.customer_email || b.customer_cpf_cnpj || b.customer_city || b.customer_address)
@@ -520,7 +532,7 @@ export default function OrcamentoPublicoPage() {
             <div className="pt-2 space-y-1.5 text-xs text-stone-500 dark:text-stone-400 border-t border-stone-100 dark:border-stone-800 mt-1">
               {(b.payment_method || b.pay_condition) && (
                 <p className="flex items-start gap-1.5"><CreditCard size={13} className="flex-shrink-0 mt-0.5" />
-                  <span className="break-words">Pagamento: {paymentConditionText(b, payDisplayScale)}</span>
+                  <span className="break-words">Pagamento: {paymentConditionText(b, classicScale)}</span>
                 </p>
               )}
               {b.delivery_type === 'pickup' ? (
