@@ -185,38 +185,30 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   const bTot  = Number(b.total) || Math.max(0, bSub + bFee + bAdd - bDisc)
   const bRem  = Math.max(0, bTot - bSig)
 
-  /* ── Exibição ao cliente quando "Cartão de crédito" está ativo neste orçamento ──
+  /* ── Exibição ao cliente das condições de pagamento (PIX/cartão) ──
      O valor de referência (catálogo/custos/margens) nunca muda no banco — aqui é
-     só apresentação: quando o cartão está habilitado, o preço "principal" que o
-     cliente vê (itens, subtotal, total) passa a ser o valor já com o acréscimo do
-     cartão, e o PIX aparece como desconto em relação a esse valor. Quando só o
-     PIX está habilitado (sem cartão), não há valor de referência mais alto para
-     comparar — o total exibido continua sendo o valor normal do orçamento. */
-  const payScale = (bPayCondSnapshot?.card_enabled && Number(bPayCondSnapshot.original_value) > 0)
+     só apresentação. Quando a "Forma de pagamento" clássica já diz explicitamente
+     PIX ou Cartão de crédito, TODO o documento (itens, subtotal, total, entrada,
+     saldo) reflete o valor DAQUELE método — PIX com desconto ou cartão com
+     acréscimo — para não haver divergência entre blocos. Quando a forma ainda
+     não está definida (o cliente é quem vai escolher depois, pelo link público)
+     e o cartão está habilitado, o valor "vitrine" (cartão) é usado como padrão.
+     Sem nenhuma dessas condições, o total exibido é o valor normal do orçamento. */
+  const bPayLower = String(bPay ?? '').toLowerCase()
+  const payScale = (bPayCondSnapshot && bPayLower.includes('pix') && bPayCondSnapshot.pix_enabled && Number(bPayCondSnapshot.original_value) > 0)
+    ? Number(bPayCondSnapshot.pix_total) / Number(bPayCondSnapshot.original_value)
+    : (bPayCondSnapshot && bPayLower.includes('cart') && bPayCondSnapshot.card_enabled && Number(bPayCondSnapshot.original_value) > 0)
+    ? Number(bPayCondSnapshot.card_total) / Number(bPayCondSnapshot.original_value)
+    : (bPayCondSnapshot?.card_enabled && Number(bPayCondSnapshot.original_value) > 0)
     ? Number(bPayCondSnapshot.card_total) / Number(bPayCondSnapshot.original_value)
     : 1
   const bSubDisp = bSub * payScale
   const bFeeDisp = bFee * payScale
   const bAddDisp = bAdd * payScale
   const bDiscDisp = bDisc * payScale
-  const bTotDisp = payScale !== 1 ? Number(bPayCondSnapshot!.card_total) : bTot
+  const bTotDisp = bTot * payScale
   const bSigDisp = bSig * payScale
   const bRemDisp = Math.max(0, bTotDisp - bSigDisp)
-
-  /* ── Base de cálculo da condição clássica (Forma/Entrada/Saldo) ──
-     Quando a "Forma de pagamento" já diz explicitamente PIX ou Cartão, a
-     entrada/saldo (e o parcelamento clássico) devem ser calculados em cima
-     do valor DAQUELE método (PIX com desconto ou cartão com acréscimo), e
-     não do valor "vitrine" (cartão) usado no painel financeiro acima. */
-  const bPayLower = String(bPay ?? '').toLowerCase()
-  const classicBasisTotal = bPayCondSnapshot && bPayLower.includes('pix') && bPayCondSnapshot.pix_enabled
-    ? Number(bPayCondSnapshot.pix_total)
-    : bPayCondSnapshot && bPayLower.includes('cart') && bPayCondSnapshot.card_enabled
-    ? Number(bPayCondSnapshot.card_total)
-    : bTotDisp
-  const sigPctRaw = bTot > 0 ? bSig / bTot : 0
-  const classicSigValue = classicBasisTotal * sigPctRaw
-  const classicRemValue = Math.max(0, classicBasisTotal - classicSigValue)
 
   /* ── Cliente ── */
   const cName  = X(cust.name     ?? '—')
@@ -704,10 +696,10 @@ ${(bPay || bPayCond || bPixKey || (bPayCondSnapshot && bPayCondSnapshot.card_ena
         if (bPayCond === 'avista')
           return (base ? base + ' — ' : '') + 'À vista'
         if (bPayCond === 'parcelado' && bInstall > 1)
-          return (base ? base + ' — ' : '') + bInstall + 'x de ' + R(classicBasisTotal / bInstall)
+          return (base ? base + ' — ' : '') + bInstall + 'x de ' + R(bTotDisp / bInstall)
         if (bPayCond === 'entrada' && bSig > 0) {
-          const pct = Math.round(sigPctRaw*100*10)/10
-          return (base ? base + ' — ' : '') + 'Entrada de ' + R(classicSigValue) + ' (' + pct + '%)'
+          const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
+          return (base ? base + ' — ' : '') + 'Entrada de ' + R(bSigDisp) + ' (' + pct + '%)'
         }
         if (bPayCond === 'prazo') {
           if (bPrazoType === 'data' && bPrazoDue) return 'Até ' + bPrazoDue
@@ -723,16 +715,16 @@ ${(bPay || bPayCond || bPixKey || (bPayCondSnapshot && bPayCondSnapshot.card_ena
       <span class="cv">${bPrazoDue}</span>
     </div>` : ''}
     ${bSig > 0 ? (() => {
-      const pct = Math.round(sigPctRaw*100*10)/10
+      const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
       const remPct = Math.round((100-pct)*10)/10
       return `
     <div class="crow">
       <span class="ck">Entrada a pagar (${pct}%)</span>
-      <span class="cv" style="font-weight:600;">${R(classicSigValue)}</span>
+      <span class="cv" style="font-weight:600;">${R(bSigDisp)}</span>
     </div>
     <div class="crow">
       <span class="ck">Saldo a pagar (${remPct}%)</span>
-      <span class="cv" style="font-weight:600;">${R(classicRemValue)}</span>
+      <span class="cv" style="font-weight:600;">${R(bRemDisp)}</span>
     </div>`
     })() : ''}
   </div>` : ''}
