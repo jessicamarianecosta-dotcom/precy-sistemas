@@ -637,7 +637,7 @@ export default function OrcamentosPage() {
       if(editingBudgetId){
         // UPDATE orçamento existente
         let updateRes:any=await(supabase.from('budgets')as any).update(budgetPayload).eq('id',editingBudgetId)
-        if(updateRes?.error?.code==='42703'){
+        if(updateRes?.error?.code==='42703'||updateRes?.error?.code==='PGRST204'){
           updateRes=await(supabase.from('budgets')as any).update(basePayload).eq('id',editingBudgetId)
         }
         if(updateRes?.error)throw updateRes.error
@@ -663,7 +663,7 @@ export default function OrcamentosPage() {
           .insert([{company_id:companyId!,...budgetPayload,...pixSnapshot,budget_number:''}]).select('id').single()
         // Se falhou por coluna inexistente (42703 = Postgres, PGRST204 = schema
         // cache do PostgREST — é o que normalmente aparece), tenta com payload base
-        if(budgetRes?.error?.code==='42703'||(budgetRes?.error?.code==='PGRST204'&&/pix_(key|type|label)/.test(budgetRes.error.message||''))){
+        if(budgetRes?.error?.code==='42703'||budgetRes?.error?.code==='PGRST204'){
           budgetRes=await(supabase.from('budgets')as any)
             .insert([{company_id:companyId!,...basePayload,budget_number:''}]).select('id').single()
         }
@@ -936,7 +936,7 @@ export default function OrcamentosPage() {
 
       let insRes: any = await (supabase.from('budgets') as any)
         .insert([{ ...basePayload, ...extraPayload, ...pixSnapshot }]).select('id').single()
-      if (insRes?.error?.code === '42703' || (insRes?.error?.code === 'PGRST204' && /pix_(key|type|label)/.test(insRes.error.message || ''))) {
+      if (insRes?.error?.code === '42703' || insRes?.error?.code === 'PGRST204') {
         insRes = await (supabase.from('budgets') as any)
           .insert([basePayload]).select('id').single()
       }
