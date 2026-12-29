@@ -58,7 +58,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     .select(`
       id, product_id, name, description, quantity, unit_price, subtotal,
       width, height, area, measurement_unit, finishings, finishing_type, technical_notes,
-      variant_label
+      variant_label, variations, selected_variation_id
     `)
     .eq('budget_id', budget.id)
     .order('created_at', { ascending: true })
@@ -102,6 +102,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       unit_price: i.unit_price,
       subtotal: i.subtotal,
       variant_label: i.variant_label,
+      variations: Array.isArray(i.variations) && i.variations.length > 0 ? i.variations : null,
+      selected_variation_id: i.selected_variation_id ?? null,
       finishings: i.finishings,
       finishing_type: i.finishing_type,
       width: i.width,

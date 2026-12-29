@@ -15,6 +15,13 @@ function withVariantLabel(desc: string, label?: string | null): string {
   return desc.includes(line) ? desc : (desc ? `${line} — ${desc}` : line)
 }
 
+export interface EffectiveItemVariation {
+  id: string
+  label: string
+  quantity: number
+  total_price: number
+}
+
 export interface EffectiveItem {
   name: string
   description: string
@@ -29,6 +36,9 @@ export interface EffectiveItem {
   finishings?: string[]
   finishing_type?: string
   technical_notes?: string
+  // Variações de quantidade/valor do item (ex.: "10 kits", "20 kits"...)
+  variations?: EffectiveItemVariation[]
+  selected_variation_id?: string | null
 }
 
 export function getBudgetItems(
@@ -54,6 +64,8 @@ export function getBudgetItems(
                     : undefined,
     finishing_type:   item.finishing_type   ?? item.products?.finishing_type   ?? undefined,
     technical_notes:  item.technical_notes  ?? item.products?.technical_notes  ?? undefined,
+    variations:       Array.isArray(item.variations) && item.variations.length > 0 ? item.variations : undefined,
+    selected_variation_id: item.selected_variation_id ?? null,
   }))
 
   if (enriched.length > 0) return enriched
