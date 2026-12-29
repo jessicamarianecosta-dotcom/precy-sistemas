@@ -149,28 +149,28 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
           : X(finT)
         return `
         <tr style="background:${bg};page-break-inside:avoid;">
-          <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;color:#aaa;font-size:11px;text-align:center;width:28px;vertical-align:top;">${idx+1}</td>
-          <td style="padding:11px 14px;border-bottom:1px solid #ede9e3;vertical-align:top;">
-            <div style="font-size:13px;font-weight:600;color:#1a1208;line-height:1.35;">${nm}</div>
-            ${desc ? `<div style="font-size:11px;color:#9a8a7a;margin-top:3px;line-height:1.5;">${X(desc)}</div>` : ''}
-            ${dim ? `<div style="font-size:10.5px;color:#6b7280;margin-top:4px;">📐 Medidas: ${X(dim)}</div>` : ''}
-            ${fins.length > 0 ? `<div style="font-size:10.5px;color:#6b7280;margin-top:3px;">✂ Acabamento: ${fins.map(X).join(' · ')}</div>` : ''}
-            ${finT ? `<div style="font-size:10.5px;color:#6b7280;margin-top:2px;">📦 Finalização: ${finTHTML}</div>` : ''}
-            ${obs ? `<div style="font-size:10px;color:#9a8a7a;margin-top:3px;font-style:italic;">ℹ ${X(obs)}</div>` : ''}
+          <td style="padding:7px 10px;border-bottom:1px solid #ede9e3;color:#aaa;font-size:11px;text-align:center;width:28px;vertical-align:top;">${idx+1}</td>
+          <td style="padding:7px 14px;border-bottom:1px solid #ede9e3;vertical-align:top;">
+            <div style="font-size:12.5px;font-weight:600;color:#1a1208;line-height:1.3;">${nm}</div>
+            ${desc ? `<div style="font-size:10.5px;color:#9a8a7a;margin-top:2px;line-height:1.4;">${X(desc)}</div>` : ''}
+            ${dim ? `<div style="font-size:10px;color:#6b7280;margin-top:2px;">📐 Medidas: ${X(dim)}</div>` : ''}
+            ${fins.length > 0 ? `<div style="font-size:10px;color:#6b7280;margin-top:2px;">✂ Acabamento: ${fins.map(X).join(' · ')}</div>` : ''}
+            ${finT ? `<div style="font-size:10px;color:#6b7280;margin-top:1px;">📦 Finalização: ${finTHTML}</div>` : ''}
+            ${obs ? `<div style="font-size:9.5px;color:#9a8a7a;margin-top:2px;font-style:italic;">ℹ ${X(obs)}</div>` : ''}
           </td>
-          <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;text-align:center;font-size:12.5px;color:#333;width:52px;vertical-align:top;">${qty}</td>
-          <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12.5px;color:#555;width:92px;vertical-align:top;">${R(up)}</td>
-          <td style="padding:11px 14px;border-bottom:1px solid #ede9e3;text-align:right;font-size:13px;font-weight:700;color:#1a1208;width:92px;vertical-align:top;">${R(sub)}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #ede9e3;text-align:center;font-size:12.5px;color:#333;width:52px;vertical-align:top;">${qty}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12.5px;color:#555;width:92px;vertical-align:top;">${R(up)}</td>
+          <td style="padding:7px 14px;border-bottom:1px solid #ede9e3;text-align:right;font-size:13px;font-weight:700;color:#1a1208;width:92px;vertical-align:top;">${R(sub)}</td>
         </tr>`
       }).join('')
 
   /* ── Tabela de recebimentos ── */
   const paymentsRowsHTML = payments.map((p, idx) => `
     <tr style="background:${idx % 2 === 0 ? '#ffffff' : '#faf8f5'};">
-      <td style="padding:9px 10px;border-bottom:1px solid #ede9e3;font-size:11.5px;color:#333;">${D(p.payment_date)}</td>
-      <td style="padding:9px 10px;border-bottom:1px solid #ede9e3;font-size:11.5px;color:#555;">${X(method(p.payment_method))}</td>
-      <td style="padding:9px 10px;border-bottom:1px solid #ede9e3;font-size:11.5px;color:#666;">${X(p.observation ?? '')}</td>
-      <td style="padding:9px 14px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12px;font-weight:700;color:#166534;">${R(p.amount)}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid #ede9e3;font-size:11.5px;color:#333;">${D(p.payment_date)}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid #ede9e3;font-size:11.5px;color:#555;">${X(method(p.payment_method))}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid #ede9e3;font-size:11.5px;color:#666;">${X(p.observation ?? '')}</td>
+      <td style="padding:6px 14px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12px;font-weight:700;color:#166534;">${R(p.amount)}</td>
     </tr>`).join('')
 
   /* ── Arte enviada pelo cliente — agrupada por produto (order_item_id),
@@ -300,7 +300,7 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
 <title>Pedido ${oNum} — ${coName}</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;}
-  @page{size:A4 portrait;margin:13mm 11mm 15mm 11mm;}
+  @page{size:A4 portrait;margin:9mm 10mm 9mm 10mm;}
   @media print{
     html,body{background:#fff;}
     .no-print{display:none!important;}
@@ -326,7 +326,7 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
     margin:20px auto;box-shadow:0 4px 40px rgba(0,0,0,.18);overflow:visible;
   }
   .stripe{height:4px;background:${primary};}
-  .hdr{display:table;width:100%;padding:20px 26px 16px;
+  .hdr{display:table;width:100%;padding:14px 22px 11px;
     border-bottom:1px solid #ede9e3;}
   .hdr-l{display:table-cell;vertical-align:middle;width:60%;}
   .hdr-r{display:table-cell;vertical-align:top;text-align:right;}
@@ -355,15 +355,15 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
   .slbl{
     font-size:8px;font-weight:700;letter-spacing:3px;
     text-transform:uppercase;color:#bbb;
-    padding:12px 26px 5px;
+    padding:8px 22px 4px;
     display:flex;align-items:center;gap:8px;
   }
   .slbl::after{content:'';flex:1;height:1px;background:#ede9e3;}
-  .cl{padding:0 26px 14px;}
+  .cl{padding:0 22px 9px;}
   .cl-grid{display:table;width:100%;
     border:1px solid #ede9e3;border-radius:8px;
     overflow:hidden;border-collapse:separate;}
-  .cl-cell{display:table-cell;padding:12px 14px;
+  .cl-cell{display:table-cell;padding:8px 12px;
     border-right:1px solid #ede9e3;vertical-align:top;width:33.33%;
     background:#fff;}
   .cl-cell:last-child{border-right:none;}
@@ -371,22 +371,22 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
     text-transform:uppercase;color:#ccc;display:block;margin-bottom:3px;}
   .val{font-size:12.5px;font-weight:500;color:#1a1208;line-height:1.4;}
   .sub{font-size:10.5px;color:#999;margin-top:2px;line-height:1.6;}
-  .tw{padding:0 26px 4px;}
+  .tw{padding:0 22px 3px;}
   table{width:100%;border-collapse:collapse;
     border:1px solid #ddd;border-radius:8px;overflow:hidden;}
   thead{display:table-header-group;}
   thead tr{background:${primary};}
-  thead th{padding:9px 10px;font-size:8.5px;font-weight:700;
+  thead th{padding:6px 10px;font-size:8.5px;font-weight:700;
     letter-spacing:1.5px;text-transform:uppercase;
     color:rgba(255,255,255,.9);text-align:left;}
   .th-c{text-align:center!important;}
   .th-r{text-align:right!important;}
   tbody tr{page-break-inside:avoid;}
-  .bot{display:table;width:100%;padding:6px 26px 18px;}
+  .bot{display:table;width:100%;padding:4px 22px 10px;}
   .bot-l{display:table-cell;vertical-align:top;padding-right:18px;}
   .bot-r{display:table-cell;vertical-align:top;width:230px;}
   .fin{border:2px solid #1a1208;border-radius:8px;overflow:hidden;}
-  .frow{display:table;width:100%;padding:8.5px 14px;
+  .frow{display:table;width:100%;padding:6px 14px;
     border-bottom:1px solid #ede9e3;}
   .frow:last-child{border-bottom:none;}
   .fl{display:table-cell;font-size:12px;color:#888;}
@@ -394,38 +394,38 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
     font-weight:600;color:#1a1208;}
   .frow.disc .fv{color:#166534;}
   .frow.fee  .fv{color:#555;}
-  .ftot{background:#1a1208;padding:11px 14px;display:table;width:100%;}
+  .ftot{background:#1a1208;padding:8px 14px;display:table;width:100%;}
   .ftl{display:table-cell;font-size:10px;font-weight:700;
     letter-spacing:.8px;text-transform:uppercase;color:rgba(255,255,255,.7);}
   .ftv{display:table-cell;text-align:right;font-size:15px;
     font-weight:700;color:#fff;}
-  .fsep{background:#f5f2ee;padding:9px 14px;display:table;
+  .fsep{background:#f5f2ee;padding:6px 14px;display:table;
     width:100%;border-top:1px solid #ede9e3;}
   .fsl{display:table-cell;font-size:11px;color:#aaa;}
   .fsv{display:table-cell;text-align:right;font-size:12px;
     font-weight:600;color:#333;}
   .fsv.rem{color:#b91c1c;}
-  .pay-status{padding:8px 14px;text-align:center;}
-  .obs-w{padding:0 26px 14px;}
+  .pay-status{padding:6px 14px;text-align:center;}
+  .obs-w{padding:0 22px 9px;}
   .obs-box{background:#fffdf7;border:1px solid #e0d8c0;
     border-left:3px solid #c8b060;
-    border-radius:0 6px 6px 0;padding:12px 16px;}
+    border-radius:0 6px 6px 0;padding:9px 14px;}
   .obs-txt{font-size:11.5px;color:#666;line-height:1.8;}
   /* Arte do cliente: cartão de largura livre (até 220px), imagem sem
      width/height fixos — só max-width/max-height — então o navegador
      encolhe proporcionalmente sem NUNCA cortar (nada de object-fit:cover
      numa caixa quadrada fixa). Espaço em branco ao redor é aceitável. */
-  .pix-w{padding:0 26px 14px;}
+  .pix-w{padding:0 22px 9px;}
   .pix-box{background:#faf8f5;border:1px solid #ede9e3;border-left:3px solid ${primary};
-    border-radius:0 8px 8px 0;padding:13px 16px;max-width:340px;}
+    border-radius:0 8px 8px 0;padding:9px 14px;max-width:340px;}
   .pix-badge{display:inline-block;background:${primary};color:#fff;font-size:9px;
     font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
-    padding:3px 10px;border-radius:20px;margin-bottom:8px;}
-  .pix-row{display:table;width:100%;padding:3px 0;font-size:11.5px;}
+    padding:3px 10px;border-radius:20px;margin-bottom:6px;}
+  .pix-row{display:table;width:100%;padding:2px 0;font-size:11.5px;}
   .pix-row .ck{display:table-cell;color:#aaa;width:108px;vertical-align:top;}
   .pix-row .cv{display:table-cell;color:#333;}
-  .art-w{padding:0 26px 16px;}
-  .art-group{margin-bottom:14px;page-break-inside:avoid;}
+  .art-w{padding:0 22px 10px;}
+  .art-group{margin-bottom:9px;page-break-inside:avoid;}
   .art-group:last-child{margin-bottom:0;}
   .art-group-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
   .art-group-title{font-size:12.5px;font-weight:700;color:#1a1208;}
@@ -440,28 +440,28 @@ export async function generateOrderPDF({ order, items, payments, company, artFil
      encolhe proporcionalmente sem NUNCA cortar (nada de object-fit:cover
      numa caixa quadrada fixa). Centralizada dentro do cartão, com margem
      ao redor — espaço em branco sobrando é aceitável, nunca corta. */
-  .art-grid{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;gap:14px;}
-  .art-card{display:block;width:auto;max-width:300px;text-decoration:none;
+  .art-grid{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;gap:10px;}
+  .art-card{display:block;width:auto;max-width:190px;text-decoration:none;
     border:1px solid #ede9e3;border-radius:8px;overflow:hidden;
     background:#fff;page-break-inside:avoid;position:relative;}
   .art-tag{position:absolute;top:6px;left:6px;background:${primary};color:#fff;
     font-size:8px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;
     padding:2px 7px;border-radius:10px;z-index:1;}
   .art-img-wrap{display:flex;align-items:center;justify-content:center;
-    padding:14px;background:#f5f2ee;min-height:140px;}
+    padding:8px;background:#f5f2ee;min-height:80px;}
   .art-card img{display:block;margin:0 auto;
-    max-width:272px;max-height:260px;width:auto;height:auto;object-fit:contain;
+    max-width:172px;max-height:150px;width:auto;height:auto;object-fit:contain;
     cursor:pointer;}
   .art-file{display:flex;flex-direction:column;align-items:center;
-    justify-content:center;width:160px;height:160px;background:#f5f2ee;}
+    justify-content:center;width:120px;height:100px;background:#f5f2ee;}
   .art-file-icon{font-size:10px;font-weight:700;letter-spacing:1px;
     color:${primary};text-transform:uppercase;}
   .art-pdf-card{display:block;}
-  .art-pdf-embed{display:block;width:280px;height:280px;border:none;background:#f5f2ee;}
-  .art-name{display:block;font-size:9.5px;color:#888;padding:6px 8px;
+  .art-pdf-embed{display:block;width:180px;height:180px;border:none;background:#f5f2ee;}
+  .art-name{display:block;font-size:9.5px;color:#888;padding:4px 8px;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     border-top:1px solid #ede9e3;text-align:center;}
-  .footer{border-top:1px solid #ede9e3;padding:12px 26px;
+  .footer{border-top:1px solid #ede9e3;padding:8px 22px;
     display:table;width:100%;background:#faf8f5;}
   .fl2{display:table-cell;font-size:9.5px;color:#bbb;vertical-align:middle;}
   .fr2{display:table-cell;text-align:right;font-size:9.5px;

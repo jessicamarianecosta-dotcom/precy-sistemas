@@ -268,19 +268,19 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
             ${selectedVarId ? '' : `<div style="font-size:9.5px;color:#aaa;margin-top:2px;font-style:italic;">O cliente escolhe uma opção ao aprovar pelo link do orçamento.</div>`}` : ''
         return `
         <tr style="background:${bg};page-break-inside:avoid;">
-          <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;color:#aaa;font-size:11px;text-align:center;width:28px;vertical-align:top;">${idx+1}</td>
-          <td style="padding:11px 14px;border-bottom:1px solid #ede9e3;vertical-align:top;">
-            <div style="font-size:13px;font-weight:600;color:#1a1208;line-height:1.35;">${nm}</div>
-            ${desc ? `<div style="font-size:11px;color:#9a8a7a;margin-top:3px;line-height:1.5;">${X(desc)}</div>` : ''}
-            ${dim ? `<div style="font-size:10.5px;color:#6b7280;margin-top:4px;">📐 Medidas: ${X(dim)}</div>` : ''}
-            ${fins.length > 0 ? `<div style="font-size:10.5px;color:#6b7280;margin-top:3px;">✂ Acabamento: ${fins.map(X).join(' · ')}</div>` : ''}
-            ${finT ? `<div style="font-size:10.5px;color:#6b7280;margin-top:2px;">📦 Finalização: ${finTHTML}</div>` : ''}
-            ${obs ? `<div style="font-size:10px;color:#9a8a7a;margin-top:3px;font-style:italic;">ℹ ${X(obs)}</div>` : ''}
+          <td style="padding:7px 10px;border-bottom:1px solid #ede9e3;color:#aaa;font-size:11px;text-align:center;width:28px;vertical-align:top;">${idx+1}</td>
+          <td style="padding:7px 14px;border-bottom:1px solid #ede9e3;vertical-align:top;">
+            <div style="font-size:12.5px;font-weight:600;color:#1a1208;line-height:1.3;">${nm}</div>
+            ${desc ? `<div style="font-size:10.5px;color:#9a8a7a;margin-top:2px;line-height:1.4;">${X(desc)}</div>` : ''}
+            ${dim ? `<div style="font-size:10px;color:#6b7280;margin-top:2px;">📐 Medidas: ${X(dim)}</div>` : ''}
+            ${fins.length > 0 ? `<div style="font-size:10px;color:#6b7280;margin-top:2px;">✂ Acabamento: ${fins.map(X).join(' · ')}</div>` : ''}
+            ${finT ? `<div style="font-size:10px;color:#6b7280;margin-top:1px;">📦 Finalização: ${finTHTML}</div>` : ''}
+            ${obs ? `<div style="font-size:9.5px;color:#9a8a7a;margin-top:2px;font-style:italic;">ℹ ${X(obs)}</div>` : ''}
             ${variationsHTML}
           </td>
-          <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;text-align:center;font-size:12.5px;color:#333;width:52px;vertical-align:top;">${qty}</td>
-          <td style="padding:11px 10px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12.5px;color:#555;width:92px;vertical-align:top;">${R(up)}</td>
-          <td style="padding:11px 14px;border-bottom:1px solid #ede9e3;text-align:right;font-size:13px;font-weight:700;color:#1a1208;width:92px;vertical-align:top;">${R(sub)}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #ede9e3;text-align:center;font-size:12.5px;color:#333;width:52px;vertical-align:top;">${qty}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #ede9e3;text-align:right;font-size:12.5px;color:#555;width:92px;vertical-align:top;">${R(up)}</td>
+          <td style="padding:7px 14px;border-bottom:1px solid #ede9e3;text-align:right;font-size:13px;font-weight:700;color:#1a1208;width:92px;vertical-align:top;">${R(sub)}</td>
         </tr>`
       }).join('')
 
@@ -317,7 +317,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
 <title>${fileName ? X(fileName) : X(docTitle)}</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;}
-  @page{size:A4 portrait;margin:13mm 11mm 15mm 11mm;}
+  @page{size:A4 portrait;margin:9mm 10mm 9mm 10mm;}
   @media print{
     html,body{background:#fff;}
     .no-print{display:none!important;}
@@ -345,7 +345,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   /* stripe */
   .stripe{height:4px;background:${primary};}
   /* header */
-  .hdr{display:table;width:100%;padding:20px 26px 16px;
+  .hdr{display:table;width:100%;padding:14px 22px 11px;
     border-bottom:1px solid #ede9e3;}
   .hdr-l{display:table-cell;vertical-align:middle;width:60%;}
   .hdr-r{display:table-cell;vertical-align:top;text-align:right;}
@@ -376,16 +376,16 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   .slbl{
     font-size:8px;font-weight:700;letter-spacing:3px;
     text-transform:uppercase;color:#bbb;
-    padding:12px 26px 5px;
+    padding:8px 22px 4px;
     display:flex;align-items:center;gap:8px;
   }
   .slbl::after{content:'';flex:1;height:1px;background:#ede9e3;}
   /* client */
-  .cl{padding:0 26px 14px;}
+  .cl{padding:0 22px 9px;}
   .cl-grid{display:table;width:100%;
     border:1px solid #ede9e3;border-radius:8px;
     overflow:hidden;border-collapse:separate;}
-  .cl-cell{display:table-cell;padding:12px 14px;
+  .cl-cell{display:table-cell;padding:8px 12px;
     border-right:1px solid #ede9e3;vertical-align:top;width:33.33%;
     background:#fff;}
   .cl-cell:last-child{border-right:none;}
@@ -394,27 +394,27 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   .val{font-size:12.5px;font-weight:500;color:#1a1208;line-height:1.4;}
   .sub{font-size:10.5px;color:#999;margin-top:2px;line-height:1.6;}
   /* table */
-  .tw{padding:0 26px 4px;}
+  .tw{padding:0 22px 3px;}
   table{width:100%;border-collapse:collapse;
     border:1px solid #ddd;border-radius:8px;overflow:hidden;}
   thead{display:table-header-group;}
   thead tr{background:${primary};}
-  thead th{padding:9px 10px;font-size:8.5px;font-weight:700;
+  thead th{padding:6px 10px;font-size:8.5px;font-weight:700;
     letter-spacing:1.5px;text-transform:uppercase;
     color:rgba(255,255,255,.9);text-align:left;}
   .th-c{text-align:center!important;}
   .th-r{text-align:right!important;}
   tbody tr{page-break-inside:avoid;}
   /* bottom */
-  .bot{display:table;width:100%;padding:6px 26px 18px;}
+  .bot{display:table;width:100%;padding:4px 22px 10px;}
   .bot-l{display:table-cell;vertical-align:top;padding-right:18px;}
   .bot-r{display:table-cell;vertical-align:top;width:230px;}
   /* cond block */
   .cblock{background:#faf8f5;border:1px solid #ede9e3;
-    border-radius:8px;padding:13px 15px;margin-bottom:10px;}
+    border-radius:8px;padding:9px 13px;margin-bottom:7px;}
   .cblock-title{font-size:9px;font-weight:700;letter-spacing:1.8px;
-    text-transform:uppercase;color:#bbb;margin-bottom:8px;}
-  .crow{display:table;width:100%;padding:4.5px 0;
+    text-transform:uppercase;color:#bbb;margin-bottom:5px;}
+  .crow{display:table;width:100%;padding:3px 0;
     border-bottom:1px solid #f0ece6;font-size:11.5px;}
   .crow:last-child{border-bottom:none;}
   .ck{display:table-cell;color:#aaa;width:108px;vertical-align:top;
@@ -422,7 +422,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   .cv{display:table-cell;color:#333;font-weight:500;}
   /* financial panel */
   .fin{border:2px solid #1a1208;border-radius:8px;overflow:hidden;}
-  .frow{display:table;width:100%;padding:8.5px 14px;
+  .frow{display:table;width:100%;padding:6px 14px;
     border-bottom:1px solid #ede9e3;}
   .frow:last-child{border-bottom:none;}
   .fl{display:table-cell;font-size:12px;color:#888;}
@@ -430,20 +430,20 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
     font-weight:600;color:#1a1208;}
   .frow.disc .fv{color:#166534;}
   .frow.fee  .fv{color:#555;}
-  .ftot{background:#1a1208;padding:11px 14px;display:table;width:100%;}
+  .ftot{background:#1a1208;padding:8px 14px;display:table;width:100%;}
   .ftl{display:table-cell;font-size:10px;font-weight:700;
     letter-spacing:.8px;text-transform:uppercase;color:rgba(255,255,255,.7);}
   .ftv{display:table-cell;text-align:right;font-size:15px;
     font-weight:700;color:#fff;}
-  .fsep{background:#f5f2ee;padding:9px 14px;display:table;
+  .fsep{background:#f5f2ee;padding:6px 14px;display:table;
     width:100%;border-top:1px solid #ede9e3;}
   .fsl{display:table-cell;font-size:11px;color:#aaa;}
   .fsv{display:table-cell;text-align:right;font-size:12px;
     font-weight:600;color:#333;}
   .fsv.rem{color:#b91c1c;}
-  .pay-status{padding:8px 14px;text-align:center;}
+  .pay-status{padding:6px 14px;text-align:center;}
   /* sign */
-  .sign{margin-top:16px;padding-top:12px;border-top:1px solid #ede9e3;
+  .sign{margin-top:10px;padding-top:9px;border-top:1px solid #ede9e3;
     display:table;width:100%;}
   .sc{display:table-cell;text-align:center;padding:0 10px;}
   .sc:first-child{padding-left:0;}
@@ -451,40 +451,40 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   .sl{border-top:1.5px solid #1a1208;padding-top:5px;
     font-size:9px;color:#bbb;letter-spacing:.3px;}
   /* forma de pagamento — PIX */
-  .pix-w{padding:0 26px 14px;}
+  .pix-w{padding:0 22px 9px;}
   .pix-box{background:#faf8f5;border:1px solid #ede9e3;border-left:3px solid ${primary};
-    border-radius:0 8px 8px 0;padding:13px 16px;
+    border-radius:0 8px 8px 0;padding:9px 14px;
     display:flex;align-items:center;gap:16px;page-break-inside:avoid;}
   .pix-info{flex:1;min-width:0;}
-  .pix-qr{flex-shrink:0;width:92px;height:92px;border-radius:6px;border:1px solid #ede9e3;background:#fff;}
+  .pix-qr{flex-shrink:0;width:74px;height:74px;border-radius:6px;border:1px solid #ede9e3;background:#fff;}
   .pix-badge{display:inline-block;background:${primary};color:#fff;font-size:9px;
     font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
-    padding:3px 10px;border-radius:20px;margin-bottom:8px;}
-  .pix-row{display:table;width:100%;padding:3px 0;font-size:11.5px;}
+    padding:3px 10px;border-radius:20px;margin-bottom:6px;}
+  .pix-row{display:table;width:100%;padding:2px 0;font-size:11.5px;}
   /* arte do cliente — imagem inteira, proporção preservada (sem object-fit:cover) */
-  .art-w{padding:0 26px 14px;}
-  .art-grid{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;}
-  .art-card{display:block;width:auto;max-width:220px;text-decoration:none;
+  .art-w{padding:0 22px 9px;}
+  .art-grid{display:flex;flex-wrap:wrap;align-items:flex-start;gap:9px;}
+  .art-card{display:block;width:auto;max-width:170px;text-decoration:none;
     border:1px solid #ede9e3;border-radius:8px;overflow:hidden;
     background:#fff;page-break-inside:avoid;}
   .art-card img{display:block;margin:0 auto;
-    max-width:220px;max-height:170px;width:auto;height:auto;object-fit:contain;
+    max-width:170px;max-height:130px;width:auto;height:auto;object-fit:contain;
     background:#f5f2ee;}
   .art-file{display:flex;flex-direction:column;align-items:center;
-    justify-content:center;width:140px;height:140px;background:#f5f2ee;}
+    justify-content:center;width:110px;height:100px;background:#f5f2ee;}
   .art-file-icon{font-size:10px;font-weight:700;letter-spacing:1px;
     color:${primary};text-transform:uppercase;}
-  .art-name{font-size:9.5px;color:#888;padding:6px 8px;
+  .art-name{font-size:9.5px;color:#888;padding:4px 8px;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     border-top:1px solid #ede9e3;}
   /* obs */
-  .obs-w{padding:0 26px 14px;}
+  .obs-w{padding:0 22px 9px;}
   .obs-box{background:#fffdf7;border:1px solid #e0d8c0;
     border-left:3px solid #c8b060;
-    border-radius:0 6px 6px 0;padding:12px 16px;}
-  .obs-txt{font-size:11.5px;color:#666;line-height:1.8;}
+    border-radius:0 6px 6px 0;padding:9px 14px;}
+  .obs-txt{font-size:11.5px;color:#666;line-height:1.6;}
   /* footer */
-  .footer{border-top:1px solid #ede9e3;padding:12px 26px;
+  .footer{border-top:1px solid #ede9e3;padding:8px 22px;
     display:table;width:100%;background:#faf8f5;}
   .fl2{display:table-cell;font-size:9.5px;color:#bbb;vertical-align:middle;}
   .fr2{display:table-cell;text-align:right;font-size:9.5px;
