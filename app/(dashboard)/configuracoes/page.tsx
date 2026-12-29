@@ -10,6 +10,7 @@ import {
   CheckCircle, Loader2, LogOut, Key, Upload,
   Phone, MapPin, Hash, Clock, TrendingUp, Zap, Star,
   AlertCircle, Scissors, Edit2, X, FileText, Download, ShieldAlert, Printer,
+  Percent,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import { formatCurrency } from '@/lib/utils/format'
@@ -24,9 +25,13 @@ import { AppearanceSettingsCard } from '@/components/settings/AppearanceSettings
 import { formatCep, formatCpfCnpj, onlyDigits } from '@/lib/utils/mask'
 import { useCepLookup } from '@/hooks/useCepLookup'
 import { PIX_TYPE_OPTIONS, type PixType } from '@/lib/company/pix'
+import {
+  DEFAULT_PAYMENT_CONDITION_RATES, ABSOLUTE_MAX_INSTALLMENTS,
+  type InstallmentTier, type PaymentConditionRates,
+} from '@/lib/orders/paymentConditions'
 
 /* ─────────────────────────── Types & Schemas ─── */
-type Tab = 'empresa' | 'financeiro' | 'acabamentos' | 'aparencia' | 'conta'
+type Tab = 'empresa' | 'financeiro' | 'pagamentos' | 'acabamentos' | 'aparencia' | 'conta'
 type FinishingCalcType = 'fixed' | 'percent' | 'per_m2' | 'per_unit' | 'per_meter'
 const CALC_TYPES_CFG: { value: FinishingCalcType; label: string; hint: string }[] = [
   { value: 'fixed',     label: 'Valor fixo',      hint: 'R$ único' },
@@ -138,6 +143,15 @@ export default function ConfiguracoesPage() {
   const [pixLabel,  setPixLabel]  = useState('')
   const [savingPix, setSavingPix] = useState(false)
   const [savingRoutine,  setSavingRoutine] = useState(false)
+
+  /* ── Taxas e condições de pagamento (orçamentos) ── */
+  const [cardSurcharge,     setCardSurcharge]     = useState(DEFAULT_PAYMENT_CONDITION_RATES.card_surcharge_percent)
+  const [pixDiscount,       setPixDiscount]       = useState(DEFAULT_PAYMENT_CONDITION_RATES.pix_discount_percent)
+  const [minInstallmentAmt, setMinInstallmentAmt] = useState(DEFAULT_PAYMENT_CONDITION_RATES.min_installment_amount)
+  const [maxInstallCap,     setMaxInstallCap]     = useState(DEFAULT_PAYMENT_CONDITION_RATES.max_installments_cap)
+  const [installTiers,      setInstallTiers]      = useState<InstallmentTier[]>(DEFAULT_PAYMENT_CONDITION_RATES.installment_tiers)
+  const [savingPayCond,     setSavingPayCond]      = useState(false)
+  const payCondSettingsLoadedRef = useRef(false)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [upgradeAgreed,  setUpgradeAgreed]  = useState(false)
 
@@ -243,6 +257,63 @@ export default function ConfiguracoesPage() {
       return data ?? []
     },
   })
+
+  const { data: paymentCondSettings } = useQuery({
+    queryKey: ['payment-condition-settings', companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data } = await (supabase.from('payment_condition_settings') as any)
+        .select('*').eq('company_id', companyId!).maybeSingle()
+      return data
+    },
+  })
+
+  // Popula os campos locais a partir do banco (ou dos padrões, se a empresa
+  // ainda não tem registro) — só na 1ª carga, pra não sobrescrever o que o
+  // usuário está digitando a cada refetch.
+  useEffect(() => {
+    if (payCondSettingsLoadedRef.current) return
+    if (companyId == null) return
+    payCondSettingsLoadedRef.current = true
+    if (paymentCondSettings) {
+      setCardSurcharge(Number(paymentCondSettings.card_surcharge_percent) || 0)
+      setPixDiscount(Number(paymentCondSettings.pix_discount_percent) || 0)
+      setMinInstallmentAmt(Number(paymentCondSettings.min_installment_amount) || 0)
+      setMaxInstallCap(Number(paymentCondSettings.max_installments_cap) || ABSOLUTE_MAX_INSTALLMENTS)
+      if (Array.isArray(paymentCondSettings.installment_tiers) && paymentCondSettings.installment_tiers.length > 0) {
+        setInstallTiers(paymentCondSettings.installment_tiers)
+      }
+    }
+  }, [paymentCondSettings, companyId])
+
+  const savePaymentConditions = useMutation({
+    mutationFn: async () => {
+      if (!companyId) return
+      setSavingPayCond(true)
+      const payload: Omit<PaymentConditionRates, never> & { company_id: string; updated_at: string } = {
+        company_id: companyId,
+        card_surcharge_percent: Math.max(0, cardSurcharge),
+        pix_discount_percent:   Math.max(0, pixDiscount),
+        min_installment_amount: Math.max(0.01, minInstallmentAmt),
+        max_installments_cap:   Math.min(ABSOLUTE_MAX_INSTALLMENTS, Math.max(1, Math.round(maxInstallCap))),
+        installment_tiers:      installTiers,
+        updated_at: new Date().toISOString(),
+      } as any
+      const { error } = await (supabase.from('payment_condition_settings') as any)
+        .upsert([payload], { onConflict: 'company_id' })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['payment-condition-settings', companyId] })
+      showSaved()
+    },
+    onError: (err: Error) => showError(`Erro ao salvar taxas e condições de pagamento: ${err.message}`),
+    onSettled: () => setSavingPayCond(false),
+  })
+
+  function updateTier(index: number, patch: Partial<InstallmentTier>) {
+    setInstallTiers(prev => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)))
+  }
 
   const { data: finishingCatalog, refetch: refetchCatalog } = useQuery<FinishingCatalogItem[]>({
     queryKey: ['finishing-catalog-cfg', companyId],
@@ -651,6 +722,7 @@ export default function ConfiguracoesPage() {
   const tabs = [
     { id: 'empresa'     as Tab, label: 'Empresa',      icon: Building2  },
     { id: 'financeiro'  as Tab, label: 'Custos Fixos', icon: DollarSign },
+    { id: 'pagamentos'  as Tab, label: 'Pagamentos',   icon: Percent    },
     { id: 'acabamentos' as Tab, label: 'Acabamentos',  icon: Scissors   },
     { id: 'aparencia'   as Tab, label: 'Aparência',    icon: Star       },
     { id: 'conta'       as Tab, label: 'Conta & Plano',icon: CreditCard },
@@ -1244,6 +1316,84 @@ export default function ConfiguracoesPage() {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* ══ TAB: TAXAS E CONDIÇÕES DE PAGAMENTO ═══════════════ */}
+        {tab === 'pagamentos' && (
+          <div className="space-y-5">
+            <div className="card">
+              <SectionTitle icon={Percent} title="Taxas e condições de pagamento"
+                subtitle="Aplicadas automaticamente aos novos orçamentos — nunca alteram orçamentos ou pedidos já criados" />
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <FieldLabel>Acréscimo do cartão de crédito (%)</FieldLabel>
+                    <input type="number" min={0} step="0.1" className="input"
+                      value={cardSurcharge}
+                      onChange={e => setCardSurcharge(Math.max(0, Number(e.target.value) || 0))} />
+                    <p className="mt-1 text-[10px] text-text-muted dark:text-stone-500">Padrão: 5% sobre o valor original do orçamento</p>
+                  </div>
+                  <div>
+                    <FieldLabel>Desconto do PIX à vista (%)</FieldLabel>
+                    <input type="number" min={0} step="0.1" className="input"
+                      value={pixDiscount}
+                      onChange={e => setPixDiscount(Math.max(0, Number(e.target.value) || 0))} />
+                    <p className="mt-1 text-[10px] text-text-muted dark:text-stone-500">Padrão: 5% sobre o valor final do cartão</p>
+                  </div>
+                  <div>
+                    <FieldLabel>Valor mínimo por parcela (R$)</FieldLabel>
+                    <input type="number" min={0.01} step="0.01" className="input"
+                      value={minInstallmentAmt}
+                      onChange={e => setMinInstallmentAmt(Math.max(0.01, Number(e.target.value) || 0))} />
+                    <p className="mt-1 text-[10px] text-text-muted dark:text-stone-500">Nenhuma parcela pode ficar abaixo deste valor</p>
+                  </div>
+                  <div>
+                    <FieldLabel>Número máximo de parcelas</FieldLabel>
+                    <input type="number" min={1} max={ABSOLUTE_MAX_INSTALLMENTS} step={1} className="input"
+                      value={maxInstallCap}
+                      onChange={e => setMaxInstallCap(Math.min(ABSOLUTE_MAX_INSTALLMENTS, Math.max(1, Number(e.target.value) || 1)))} />
+                    <p className="mt-1 text-[10px] text-text-muted dark:text-stone-500">Limite absoluto do sistema: {ABSOLUTE_MAX_INSTALLMENTS}x</p>
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">Faixas de parcelamento</p>
+                  <p className="text-[11px] text-text-secondary dark:text-stone-400 mb-3">
+                    Parcelamento máximo permitido de acordo com o valor final no cartão (já com o acréscimo).
+                  </p>
+                  <div className="rounded-xl border border-border dark:border-stone-700 overflow-hidden">
+                    <div className="grid grid-cols-3 gap-2 px-3 py-2 bg-primary-50/50 dark:bg-primary/5 text-[10px] font-semibold text-text-muted uppercase tracking-wider">
+                      <span>De (R$)</span><span>Até (R$)</span><span>Parcelas máx.</span>
+                    </div>
+                    {installTiers.map((t, i) => (
+                      <div key={i} className="grid grid-cols-3 gap-2 px-3 py-2 border-t border-border dark:border-stone-800 items-center">
+                        <span className="text-sm text-text-secondary dark:text-stone-400">{fmt(t.min)}</span>
+                        <input type="number" min={t.min} step="0.01" className="input text-sm py-1.5"
+                          placeholder="sem teto"
+                          value={t.max ?? ''}
+                          onChange={e => updateTier(i, { max: e.target.value === '' ? null : Number(e.target.value) })} />
+                        <input type="number" min={1} max={ABSOLUTE_MAX_INSTALLMENTS} step={1} className="input text-sm py-1.5"
+                          value={t.max_installments}
+                          onChange={e => updateTier(i, { max_installments: Math.min(ABSOLUTE_MAX_INSTALLMENTS, Math.max(1, Number(e.target.value) || 1)) })} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-primary-50/40 dark:bg-primary/5 border border-primary/15 text-[11px] text-text-secondary dark:text-stone-400 leading-relaxed">
+                  Exemplo: orçamento de {fmt(220)} → cartão {fmt(220 * (1 + cardSurcharge / 100))} → PIX {fmt(220 * (1 + cardSurcharge / 100) * (1 - pixDiscount / 100))}.
+                  Em cada orçamento você decide se oferece PIX, cartão, os dois ou nenhum — essa escolha é feita na seção
+                  &ldquo;Formas de pagamento&rdquo; do próprio orçamento.
+                </div>
+
+                <button type="button" onClick={() => savePaymentConditions.mutate()} disabled={savingPayCond}
+                  className="btn-primary flex items-center gap-2 w-full sm:w-auto">
+                  {savingPayCond ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+                  {savingPayCond ? 'Salvando...' : 'Salvar alterações'}
+                </button>
+              </div>
             </div>
           </div>
         )}

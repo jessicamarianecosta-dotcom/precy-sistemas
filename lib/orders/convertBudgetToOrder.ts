@@ -86,6 +86,8 @@ export async function convertBudgetToOrder(
       remaining_amount: orderTotal,
       notes: b.notes || null,
       ...extractPixSnapshot(b),
+      payment_terms: b.payment_terms || null,
+      payment_choice: b.payment_choice || null,
       due_date: (() => {
         const n = Number(b.delivery_days)
         return Number.isFinite(n) && n > 0
@@ -107,6 +109,14 @@ export async function convertBudgetToOrder(
       ;({ data: order, error: orderErr } = await db
         .from('orders')
         .insert([payloadWithoutPix])
+        .select('id, order_number')
+        .single())
+    }
+    if (orderErr && orderErr.code === 'PGRST204' && /payment_(terms|choice)/.test(orderErr.message || '')) {
+      const { payment_terms, payment_choice, ...payloadWithoutPayCond } = orderPayload as any
+      ;({ data: order, error: orderErr } = await db
+        .from('orders')
+        .insert([payloadWithoutPayCond])
         .select('id, order_number')
         .single())
     }

@@ -14,6 +14,7 @@ import { pixTypeLabel } from '@/lib/company/pix'
 import { formatDimDisplay } from '@/lib/utils/dimensions'
 import { getFileKind, getDownloadUrl } from '@/lib/utils/fileIcons'
 import { generatePublicBudgetPDF } from '@/lib/pdf/generatePublicBudgetPDF'
+import type { PaymentConditionsSnapshot } from '@/lib/orders/paymentConditions'
 
 interface BudgetItemVariationOut {
   id: string
@@ -65,6 +66,9 @@ interface BudgetOut {
   prazo_dias: number | null
   prazo_due_date: string | null
   payment_status: string
+  payment_pix_enabled: boolean
+  payment_card_enabled: boolean
+  payment_choice: { method: 'pix' | 'cartao'; installments: number; installment_amount: number; total: number; original_value: number } | null
   approved_at: string | null
   rejected_at: string | null
   rejection_reason: string | null
@@ -112,6 +116,7 @@ interface ApiResponse {
   items: BudgetItemOut[]
   art_files: ArtFileOut[]
   pix: PixOut | null
+  payment_conditions: PaymentConditionsSnapshot | null
 }
 
 const STATUS_LABELS: Record<string, { label: string; icon: typeof Clock; className: string }> = {
@@ -195,6 +200,10 @@ export default function OrcamentoPublicoPage() {
   // Inicializada com selected_variation_id já gravado (reabriu o link) ou
   // a 1ª variação (padrão), e o cliente pode trocar antes de aprovar.
   const [selections, setSelections] = useState<Record<string, string>>({})
+  // Escolha do cliente entre PIX à vista e cartão de crédito parcelado —
+  // só relevante quando o orçamento tem pelo menos uma modalidade habilitada.
+  const [payMethodChoice, setPayMethodChoice] = useState<'pix' | 'cartao' | null>(null)
+  const [cardInstallmentsChoice, setCardInstallmentsChoice] = useState(1)
 
   const { data, isLoading, error } = useQuery<ApiResponse>({
     queryKey: ['loja-orcamento-publico', token],
@@ -225,6 +234,14 @@ export default function OrcamentoPublicoPage() {
     })
   }, [data])
 
+  // Pré-seleciona a única modalidade disponível (quando só uma está ativa).
+  useEffect(() => {
+    if (!data?.payment_conditions || payMethodChoice) return
+    const pc = data.payment_conditions
+    if (pc.pix_enabled && !pc.card_enabled) setPayMethodChoice('pix')
+    else if (pc.card_enabled && !pc.pix_enabled) { setPayMethodChoice('cartao'); setCardInstallmentsChoice(1) }
+  }, [data, payMethodChoice])
+
   function effectiveItemSubtotal(item: BudgetItemOut): number {
     if (item.variations && item.variations.length > 0) {
       const selId = selections[item.id] ?? item.selected_variation_id ?? item.variations[0].id
@@ -238,12 +255,15 @@ export default function OrcamentoPublicoPage() {
     setSubmitting(true)
     try {
       const path = action === 'approve' ? 'aprovar' : 'reprovar'
+      const paymentChoice = action === 'approve' && payMethodChoice
+        ? { method: payMethodChoice, installments: payMethodChoice === 'cartao' ? cardInstallmentsChoice : 1 }
+        : undefined
       const res = await fetch(`/api/loja/orcamento/${token}/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: action === 'reject'
           ? JSON.stringify({ reason: rejectReason })
-          : JSON.stringify({ selections }),
+          : JSON.stringify({ selections, paymentChoice }),
       })
       const json = await res.json()
       if (!res.ok) {
@@ -278,7 +298,8 @@ export default function OrcamentoPublicoPage() {
     )
   }
 
-  const { budget: b, company, items, art_files: artFiles, pix } = data
+  const { budget: b, company, items, art_files: artFiles, pix, payment_conditions: pc } = data
+  const requiresPaymentChoice = !!pc && (pc.pix_enabled || pc.card_enabled) && !b.payment_choice
   const statusInfo = STATUS_LABELS[b.status] ?? STATUS_LABELS.sent
   const StatusIcon = statusInfo.icon
   const finalized = b.status === 'approved' || b.status === 'converted' || b.status === 'rejected'
@@ -523,6 +544,80 @@ export default function OrcamentoPublicoPage() {
           )}
         </div>
 
+        {/* Condições de pagamento (PIX à vista / Cartão parcelado) */}
+        {pc && (pc.pix_enabled || pc.card_enabled) && (
+          <div className="bg-white dark:bg-stone-900 rounded-xl p-4 shadow-sm space-y-3">
+            <h3 className="text-[10px] font-bold uppercase tracking-widest text-stone-400">Formas de pagamento</h3>
+            <div className="flex justify-between text-sm text-stone-500 dark:text-stone-400">
+              <span>Valor original</span><span className="font-medium text-stone-700 dark:text-stone-200">{formatCurrency(pc.original_value)}</span>
+            </div>
+
+            {b.payment_choice ? (
+              <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm">
+                <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+                  {b.payment_choice.method === 'pix' ? 'PIX à vista' : `Cartão de crédito — ${b.payment_choice.installments}x de ${formatCurrency(b.payment_choice.installment_amount)}`}
+                </p>
+                <p className="text-emerald-700/80 dark:text-emerald-300/80">Total: {formatCurrency(b.payment_choice.total)}</p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {pc.pix_enabled && (
+                  <button type="button" disabled={!canDecide}
+                    onClick={() => setPayMethodChoice('pix')}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border text-left text-sm transition-colors ${
+                      payMethodChoice === 'pix'
+                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-600'
+                        : 'border-stone-200 dark:border-stone-700 hover:border-stone-300 dark:hover:border-stone-600'
+                    } ${canDecide ? '' : 'cursor-default opacity-70'}`}>
+                    <span className="flex items-center gap-2">
+                      {payMethodChoice === 'pix' ? <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" /> : <span className="w-[15px] h-[15px] rounded-full border border-stone-300 dark:border-stone-600 flex-shrink-0" />}
+                      <span>
+                        <span className="font-semibold block">PIX à vista</span>
+                        <span className="text-xs text-stone-500">Desconto de {pc.rates.pix_discount_percent}%</span>
+                      </span>
+                    </span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">{formatCurrency(pc.pix_total)}</span>
+                  </button>
+                )}
+                {pc.card_enabled && (
+                  <div className={`rounded-lg border p-3 transition-colors ${
+                    payMethodChoice === 'cartao'
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-600'
+                      : 'border-stone-200 dark:border-stone-700'
+                  }`}>
+                    <button type="button" disabled={!canDecide}
+                      onClick={() => setPayMethodChoice('cartao')}
+                      className={`w-full flex items-center justify-between gap-2 text-left text-sm ${canDecide ? '' : 'cursor-default opacity-70'}`}>
+                      <span className="flex items-center gap-2">
+                        {payMethodChoice === 'cartao' ? <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" /> : <span className="w-[15px] h-[15px] rounded-full border border-stone-300 dark:border-stone-600 flex-shrink-0" />}
+                        <span>
+                          <span className="font-semibold block">Cartão de crédito</span>
+                          <span className="text-xs text-stone-500">Acréscimo de {pc.rates.card_surcharge_percent}% — total {formatCurrency(pc.card_total)}</span>
+                        </span>
+                      </span>
+                    </button>
+                    {payMethodChoice === 'cartao' && (
+                      <div className="mt-2.5 pt-2.5 border-t border-emerald-200 dark:border-emerald-800 flex flex-wrap gap-1.5">
+                        {pc.installment_options.map(o => (
+                          <button key={o.count} type="button" disabled={!canDecide}
+                            onClick={() => setCardInstallmentsChoice(o.count)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                              cardInstallmentsChoice === o.count
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                            }`}>
+                            {o.count}x de {formatCurrency(o.installment_amount)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* PIX */}
         <div className="bg-white dark:bg-stone-900 rounded-xl p-4 shadow-sm">
           <h3 className="font-bold text-sm mb-3">Pagamento via Pix</h3>
@@ -611,7 +706,7 @@ export default function OrcamentoPublicoPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-6">
             <button
               type="button"
-              disabled={b.is_expired}
+              disabled={b.is_expired || requiresPaymentChoice}
               onClick={() => setConfirmAction('approve')}
               className="py-3.5 rounded-xl font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
@@ -627,6 +722,11 @@ export default function OrcamentoPublicoPage() {
             {b.is_expired && (
               <p className="sm:col-span-2 text-xs text-center text-stone-500">
                 Orçamento vencido — entre em contato com a empresa para revalidação.
+              </p>
+            )}
+            {!b.is_expired && requiresPaymentChoice && (
+              <p className="sm:col-span-2 text-xs text-center text-amber-600 dark:text-amber-400">
+                Escolha uma forma de pagamento acima antes de aprovar.
               </p>
             )}
           </div>

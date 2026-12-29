@@ -4,6 +4,7 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 import { buildPixPayload, sanitizeTxid } from '@/lib/pix/brcode'
 import { companyPickupAddressLines } from '@/lib/company/pickupAddress'
 import QRCode from 'qrcode'
+import { buildPaymentConditionsSnapshot, DEFAULT_PAYMENT_CONDITION_RATES, type PaymentConditionRates } from '@/lib/orders/paymentConditions'
 
 /**
  * GET /api/loja/orcamento/[token]
@@ -33,6 +34,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       delivery_type, delivery_fee, delivery_addr, delivery_days, production_days,
       prazo_type, prazo_dias, prazo_due_date,
       pix_type, pix_key, pix_label, pix_txid, payment_status,
+      payment_pix_enabled, payment_card_enabled, payment_terms, payment_choice,
       sent_at, first_viewed_at, last_viewed_at, view_count,
       approved_at, rejected_at, rejection_reason,
       converted_to_order_id, created_at,
@@ -124,6 +126,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     is_image: (f.mime_type || '').startsWith('image/'),
   }))
 
+  // Condições de pagamento (PIX/Cartão) — usa sempre as taxas congeladas no
+  // próprio orçamento (payment_terms.rates), recalculando os valores com o
+  // total atual (pode ter mudado por causa de variações de item escolhidas).
+  const payCondRates: PaymentConditionRates = budget.payment_terms?.rates ?? DEFAULT_PAYMENT_CONDITION_RATES
+  const paymentConditions = (budget.payment_pix_enabled || budget.payment_card_enabled)
+    ? buildPaymentConditionsSnapshot(payCondRates, Number(budget.total) || 0, !!budget.payment_card_enabled, !!budget.payment_pix_enabled)
+    : null
+
   const pickupAddressLines = budget.delivery_type === 'pickup'
     ? companyPickupAddressLines(budget.companies)
     : []
@@ -199,6 +209,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
       prazo_dias: budget.prazo_dias,
       prazo_due_date: budget.prazo_due_date,
       payment_status: budget.payment_status,
+      payment_pix_enabled: !!budget.payment_pix_enabled,
+      payment_card_enabled: !!budget.payment_card_enabled,
+      payment_choice: budget.payment_choice ?? null,
       approved_at: budget.approved_at,
       rejected_at: budget.rejected_at,
       rejection_reason: budget.rejection_reason,
@@ -225,5 +238,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     items: itemsOut,
     art_files: artFiles,
     pix,
+    payment_conditions: paymentConditions,
   })
 }

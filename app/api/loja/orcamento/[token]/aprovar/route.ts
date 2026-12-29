@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit'
 import { convertBudgetToOrder } from '@/lib/orders/convertBudgetToOrder'
+import { buildPaymentConditionsSnapshot, validateInstallmentChoice, DEFAULT_PAYMENT_CONDITION_RATES, type PaymentConditionRates } from '@/lib/orders/paymentConditions'
 
 /**
  * POST /api/loja/orcamento/[token]/aprovar
@@ -20,18 +21,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   const db = supabaseAdmin as any
 
   // selections: { [budget_item_id]: variation_id } — opcional, só para itens
-  // com `variations`. Qualquer outro campo do corpo é ignorado.
+  // com `variations`. paymentChoice: { method: 'pix'|'cartao', installments? }
+  // — opcional, só quando PIX e/ou cartão estiverem habilitados no orçamento.
   let selections: Record<string, string> = {}
+  let paymentChoiceInput: { method?: string; installments?: number } | null = null
   try {
     const body = await request.json()
     if (body && typeof body.selections === 'object' && body.selections !== null) {
       selections = body.selections
     }
+    if (body && typeof body.paymentChoice === 'object' && body.paymentChoice !== null) {
+      paymentChoiceInput = body.paymentChoice
+    }
   } catch { /* corpo vazio/ausente — aprovação sem variações */ }
 
   const { data: budget, error } = await db
     .from('budgets')
-    .select('id, company_id, status, valid_until, converted_to_order_id, discount, delivery_fee')
+    .select('id, company_id, status, valid_until, converted_to_order_id, discount, delivery_fee, payment_pix_enabled, payment_card_enabled, payment_terms')
     .eq('public_token', token)
     .maybeSingle()
 
@@ -95,11 +101,39 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
   const newTotal = Math.max(0, newSubtotal + (Number(budget.delivery_fee) || 0) - (Number(budget.discount) || 0))
 
+  // Modalidade de pagamento escolhida pelo cliente (PIX/Cartão) — só exigida
+  // quando o orçamento tem pelo menos uma modalidade habilitada; valida
+  // sempre contra o snapshot de taxas congelado no próprio orçamento, nunca
+  // confiando em valores vindos do corpo da requisição.
+  let paymentChoiceRecord: Record<string, unknown> | null = null
+  if (budget.payment_pix_enabled || budget.payment_card_enabled) {
+    const rates: PaymentConditionRates = budget.payment_terms?.rates ?? DEFAULT_PAYMENT_CONDITION_RATES
+    const snapshot = buildPaymentConditionsSnapshot(rates, newTotal, !!budget.payment_card_enabled, !!budget.payment_pix_enabled)
+    const method = paymentChoiceInput?.method === 'pix' || paymentChoiceInput?.method === 'cartao'
+      ? paymentChoiceInput.method
+      : null
+    if (method) {
+      const validated = validateInstallmentChoice(snapshot, method, paymentChoiceInput?.installments)
+      if (!validated.ok) {
+        return NextResponse.json({ error: validated.error }, { status: 422 })
+      }
+      paymentChoiceRecord = {
+        method: validated.ok ? method : undefined,
+        installments: validated.installments,
+        installment_amount: validated.installment_amount,
+        total: validated.total,
+        original_value: newTotal,
+        chosen_at: new Date().toISOString(),
+      }
+    }
+  }
+
   const { error: approveErr } = await db
     .from('budgets')
     .update({
       status: 'approved', approved_at: new Date().toISOString(),
       subtotal: newSubtotal, total: newTotal,
+      ...(paymentChoiceRecord ? { payment_choice: paymentChoiceRecord } : {}),
     })
     .eq('id', budget.id)
     .in('status', ['sent', 'viewed'])
