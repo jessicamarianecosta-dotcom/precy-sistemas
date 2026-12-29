@@ -1303,8 +1303,8 @@ export default function OrcamentosPage() {
                     <div className="space-y-2">
                       {items.map(item=>(
                         <div key={item.id} className="p-3.5 rounded-xl border border-border dark:border-stone-700 bg-white dark:bg-white/[0.02] hover:border-primary/40 transition-all group space-y-0">
-                          <div className="flex items-center gap-3">
-                            <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-start gap-2">
+                            <div className="flex-1 min-w-[160px]">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="text-sm font-semibold text-text-primary dark:text-stone-100 leading-snug break-words">{item.name||'Item sem nome'}</p>
@@ -1318,7 +1318,7 @@ export default function OrcamentosPage() {
                                 <p className="text-sm font-bold text-primary flex-shrink-0">{fmt(item.subtotal)}</p>
                               </div>
                             </div>
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 sm:opacity-100 transition-opacity flex-shrink-0">
+                            <div className="flex items-center gap-1 flex-shrink-0 ml-auto">
                               {(()=>{
                                 // Item já vinculado a um produto com variações → troca direta.
                                 // Item sem vínculo (ex.: adicionado manualmente) mas cujo nome
@@ -1412,7 +1412,7 @@ export default function OrcamentosPage() {
                     </div>
                   </div>
                   {payCondition==='parcelado'&&(
-                    <div className="flex items-center gap-4 p-3 rounded-xl bg-primary-50/50 dark:bg-primary/5 border border-border dark:border-stone-700">
+                    <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-primary-50/50 dark:bg-primary/5 border border-border dark:border-stone-700">
                       <span className="text-sm text-text-secondary dark:text-stone-400">Parcelas</span>
                       <div className="flex items-center gap-2 ml-auto">
                         <button type="button" onClick={()=>setInstall(Math.max(2,installments-1))} className="w-7 h-7 rounded-lg border border-border dark:border-stone-600 flex items-center justify-center hover:border-primary transition-colors"><Minus size={12}/></button>
@@ -1466,9 +1466,9 @@ export default function OrcamentosPage() {
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-3">
-                            <span className="text-sm text-text-secondary dark:text-stone-400 flex-1">Percentual da entrada</span>
-                            <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-sm text-text-secondary dark:text-stone-400 flex-1 min-w-[120px]">Percentual da entrada</span>
+                            <div className="flex items-center gap-2 flex-wrap">
                               {/* Atalhos rápidos */}
                               {[25,30,50,70].map(p=>(
                                 <button key={p} type="button"

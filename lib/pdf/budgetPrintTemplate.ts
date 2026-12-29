@@ -185,6 +185,24 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   const bTot  = Number(b.total) || Math.max(0, bSub + bFee + bAdd - bDisc)
   const bRem  = Math.max(0, bTot - bSig)
 
+  /* ── Exibição ao cliente quando "Cartão de crédito" está ativo neste orçamento ──
+     O valor de referência (catálogo/custos/margens) nunca muda no banco — aqui é
+     só apresentação: quando o cartão está habilitado, o preço "principal" que o
+     cliente vê (itens, subtotal, total) passa a ser o valor já com o acréscimo do
+     cartão, e o PIX aparece como desconto em relação a esse valor. Quando só o
+     PIX está habilitado (sem cartão), não há valor de referência mais alto para
+     comparar — o total exibido continua sendo o valor normal do orçamento. */
+  const payScale = (bPayCondSnapshot?.card_enabled && Number(bPayCondSnapshot.original_value) > 0)
+    ? Number(bPayCondSnapshot.card_total) / Number(bPayCondSnapshot.original_value)
+    : 1
+  const bSubDisp = bSub * payScale
+  const bFeeDisp = bFee * payScale
+  const bAddDisp = bAdd * payScale
+  const bDiscDisp = bDisc * payScale
+  const bTotDisp = payScale !== 1 ? Number(bPayCondSnapshot!.card_total) : bTot
+  const bSigDisp = bSig * payScale
+  const bRemDisp = Math.max(0, bTotDisp - bSigDisp)
+
   /* ── Cliente ── */
   const cName  = X(cust.name     ?? '—')
   const cPhone = X(cust.phone    ?? '')
@@ -218,8 +236,8 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
         const nm   = X(item.name)
         const desc = X(item.description)
         const qty  = Number(item.quantity) || 1
-        const up   = Number(item.unit_price) || 0
-        const sub  = Number(item.subtotal)   || 0
+        const up   = (Number(item.unit_price) || 0) * payScale
+        const sub  = (Number(item.subtotal)   || 0) * payScale
         const bg   = idx % 2 === 0 ? '#ffffff' : '#faf8f5'
         const dim  = fmtDim(item)
         const fins = (item.finishings ?? []).filter(Boolean)
@@ -236,7 +254,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
               ${variations.map(v => {
                 const vLabel = X(v.label || `${Number(v.quantity) || 1} un.`)
                 const vQty   = Number(v.quantity) || 1
-                const vSub   = Number(v.total_price) || 0
+                const vSub   = (Number(v.total_price) || 0) * payScale
                 const isSel  = selectedVarId != null && String(v.id) === selectedVarId
                 return `
                 <div style="display:table;width:100%;padding:5px 10px;font-size:11px;${isSel ? `background:${primary}14;` : ''}border-bottom:1px solid #f2efe9;">
@@ -394,6 +412,8 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   /* cond block */
   .cblock{background:#faf8f5;border:1px solid #ede9e3;
     border-radius:8px;padding:13px 15px;margin-bottom:10px;}
+  .cblock-title{font-size:9px;font-weight:700;letter-spacing:1.8px;
+    text-transform:uppercase;color:#bbb;margin-bottom:8px;}
   .crow{display:table;width:100%;padding:4.5px 0;
     border-bottom:1px solid #f0ece6;font-size:11.5px;}
   .crow:last-child{border-bottom:none;}
@@ -433,7 +453,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   /* forma de pagamento — PIX */
   .pix-w{padding:0 26px 14px;}
   .pix-box{background:#faf8f5;border:1px solid #ede9e3;border-left:3px solid ${primary};
-    border-radius:0 8px 8px 0;padding:13px 16px;max-width:460px;
+    border-radius:0 8px 8px 0;padding:13px 16px;
     display:flex;align-items:center;gap:16px;page-break-inside:avoid;}
   .pix-info{flex:1;min-width:0;}
   .pix-qr{flex-shrink:0;width:92px;height:92px;border-radius:6px;border:1px solid #ede9e3;background:#fff;}
@@ -555,53 +575,14 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   </table>
 </div>
 
-<!-- ── BOTTOM: CONDIÇÕES + FINANCEIRO ── -->
+<!-- ── BOTTOM: ENTREGA/PRAZOS + FINANCEIRO ── -->
 <div class="bot">
 
-  <!-- Esquerda: condições + assinatura -->
+  <!-- Esquerda: entrega/prazos + assinatura -->
   <div class="bot-l">
-    ${(bPay || bPayCond || bDelTyp || bDelDay || bPrdDay || bValid) ? `
+    ${(bDelTyp || bDelDay || bPrdDay || bValid) ? `
     <div class="cblock">
-      ${(bPay || bPayCond) ? `
-      <div class="crow">
-        <span class="ck">Pagamento</span>
-        <span class="cv">${(() => {
-          const base = bPay || ''
-          if (bPayCond === 'avista')
-            return (base ? base + ' — ' : '') + 'À vista'
-          if (bPayCond === 'parcelado' && bInstall > 1)
-            return (base ? base + ' — ' : '') + bInstall + 'x de ' + R(bTot / bInstall)
-          if (bPayCond === 'entrada' && bSig > 0) {
-            const pct = bTot > 0 ? Math.round((bSig/bTot)*100*10)/10 : 0
-            return (base ? base + ' — ' : '') + 'Entrada de ' + R(bSig) + ' (' + pct + '%)'
-          }
-          if (bPayCond === 'prazo') {
-            if (bPrazoType === 'data' && bPrazoDue) return 'Até ' + bPrazoDue
-            if (bPrazoDias > 0) return bPrazoDias + ' dias'
-            return 'A prazo'
-          }
-          return base || bPayCond
-        })()}</span>
-      </div>` : ''}
-      ${(bPayCond === 'prazo' && bPrazoType !== 'data' && bPrazoDue) ? `
-      <div class="crow">
-        <span class="ck">Vencimento</span>
-        <span class="cv">${bPrazoDue}</span>
-      </div>` : ''}
-      ${bSig > 0 ? (() => {
-        const pct = bTot > 0 ? Math.round((bSig/bTot)*100*10)/10 : 0
-        const rem = Math.max(0, bTot - bSig)
-        const remPct = Math.round((100-pct)*10)/10
-        return `
-      <div class="crow">
-        <span class="ck">Entrada a pagar (${pct}%)</span>
-        <span class="cv" style="font-weight:600;">${R(bSig)}</span>
-      </div>
-      <div class="crow">
-        <span class="ck">Saldo a pagar (${remPct}%)</span>
-        <span class="cv" style="font-weight:600;">${R(rem)}</span>
-      </div>`
-      })() : ''}
+      <div class="cblock-title">Entrega e Prazos</div>
       ${bDelTyp === 'pickup' ? `
       <div class="crow">
         <span class="ck">Entrega</span>
@@ -620,7 +601,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
           bDelTyp==='motoboy'  ? 'Motoboy'              :
           bDelTyp==='correios' ? 'Correios'             :
           bDelTyp==='carrier'  ? 'Transportadora'       : bDelTyp
-        }${bDelAdr ? ' — '+bDelAdr : ''}${bDelFee > 0 ? ' · frete '+R(bDelFee) : ''}</span>
+        }${bDelAdr ? ' — '+bDelAdr : ''}${bDelFee > 0 ? ' · frete '+R(bDelFee*payScale) : ''}</span>
       </div>` : ''}
       ${bPrdDay ? `
       <div class="crow">
@@ -651,38 +632,38 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
     <div class="fin">
       <div class="frow">
         <span class="fl">Subtotal</span>
-        <span class="fv">${R(bSub)}</span>
+        <span class="fv">${R(bSubDisp)}</span>
       </div>
-      ${bFee > 0 ? `
+      ${bFeeDisp > 0 ? `
       <div class="frow fee">
         <span class="fl">Frete</span>
-        <span class="fv">+ ${R(bFee)}</span>
+        <span class="fv">+ ${R(bFeeDisp)}</span>
       </div>` : ''}
-      ${bAdd > 0 ? `
+      ${bAddDisp > 0 ? `
       <div class="frow fee">
         <span class="fl">Acréscimos</span>
-        <span class="fv">+ ${R(bAdd)}</span>
+        <span class="fv">+ ${R(bAddDisp)}</span>
       </div>` : ''}
-      ${bDisc > 0 ? `
+      ${bDiscDisp > 0 ? `
       <div class="frow disc">
         <span class="fl">Desconto</span>
-        <span class="fv">− ${R(bDisc)}</span>
+        <span class="fv">− ${R(bDiscDisp)}</span>
       </div>` : ''}
       <div class="ftot">
         <span class="ftl">Total</span>
-        <span class="ftv">${R(bTot)}</span>
+        <span class="ftv">${R(bTotDisp)}</span>
       </div>
       ${bSig > 0 ? (() => {
-        const pct = bTot > 0 ? Math.round((bSig/bTot)*100*10)/10 : 0
+        const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
         const remPct = Math.round((100-pct)*10)/10
         return `
       <div class="fsep">
         <span class="fsl" style="font-weight:600;">Entrada a pagar (${pct}%)</span>
-        <span class="fsv">${R(bSig)}</span>
+        <span class="fsv">${R(bSigDisp)}</span>
       </div>
       <div class="fsep">
         <span class="fsl" style="font-weight:600;">Saldo a pagar (${remPct}%)</span>
-        <span class="fsv rem">${R(bRem)}</span>
+        <span class="fsv rem">${R(bRemDisp)}</span>
       </div>`
       })() : ''}
       <div class="pay-status">
@@ -695,11 +676,53 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
 
 </div>
 
-<!-- ── FORMA DE PAGAMENTO (PIX) ── -->
-${bPixKey ? `
-<div class="slbl">Forma de Pagamento</div>
+<!-- ── PAGAMENTO (condição + PIX + cartão/pix) ── -->
+${(bPay || bPayCond || bPixKey || (bPayCondSnapshot && bPayCondSnapshot.card_enabled)) ? `
+<div class="slbl">Pagamento</div>
 <div class="pix-w">
-  <div class="pix-box">
+  ${(bPay || bPayCond) ? `
+  <div class="cblock">
+    <div class="crow">
+      <span class="ck">Forma</span>
+      <span class="cv">${(() => {
+        const base = bPay || ''
+        if (bPayCond === 'avista')
+          return (base ? base + ' — ' : '') + 'À vista'
+        if (bPayCond === 'parcelado' && bInstall > 1)
+          return (base ? base + ' — ' : '') + bInstall + 'x de ' + R((bTotDisp) / bInstall)
+        if (bPayCond === 'entrada' && bSig > 0) {
+          const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
+          return (base ? base + ' — ' : '') + 'Entrada de ' + R(bSigDisp) + ' (' + pct + '%)'
+        }
+        if (bPayCond === 'prazo') {
+          if (bPrazoType === 'data' && bPrazoDue) return 'Até ' + bPrazoDue
+          if (bPrazoDias > 0) return bPrazoDias + ' dias'
+          return 'A prazo'
+        }
+        return base || bPayCond
+      })()}</span>
+    </div>
+    ${(bPayCond === 'prazo' && bPrazoType !== 'data' && bPrazoDue) ? `
+    <div class="crow">
+      <span class="ck">Vencimento</span>
+      <span class="cv">${bPrazoDue}</span>
+    </div>` : ''}
+    ${bSig > 0 ? (() => {
+      const pct = bTotDisp > 0 ? Math.round((bSigDisp/bTotDisp)*100*10)/10 : 0
+      const remPct = Math.round((100-pct)*10)/10
+      return `
+    <div class="crow">
+      <span class="ck">Entrada a pagar (${pct}%)</span>
+      <span class="cv" style="font-weight:600;">${R(bSigDisp)}</span>
+    </div>
+    <div class="crow">
+      <span class="ck">Saldo a pagar (${remPct}%)</span>
+      <span class="cv" style="font-weight:600;">${R(bRemDisp)}</span>
+    </div>`
+    })() : ''}
+  </div>` : ''}
+  ${bPixKey ? `
+  <div class="pix-box"${(bPay || bPayCond) ? ' style="margin-top:10px;"' : ''}>
     <div class="pix-info">
       <span class="pix-badge">PIX</span>
       <div class="pix-row"><span class="ck">Chave</span><span class="cv" style="font-weight:600;">${bPixKey}</span></div>
@@ -707,34 +730,24 @@ ${bPixKey ? `
       ${bPixLbl  ? `<div class="pix-row"><span class="ck">Titular</span><span class="cv">${bPixLbl}</span></div>` : ''}
     </div>
     ${bPixQrCode ? `<img class="pix-qr" src="${bPixQrCode}" alt="QR Code Pix">` : ''}
-  </div>
-</div>` : ''}
-
-<!-- ── CONDIÇÕES DE PAGAMENTO (PIX à vista / Cartão parcelado) ── -->
-${bPayCondSnapshot && (bPayCondSnapshot.pix_enabled || bPayCondSnapshot.card_enabled) ? `
-<div class="slbl">Condições de Pagamento</div>
-<div class="pix-w">
-  <div class="cblock">
+  </div>` : ''}
+  ${(bPayCondSnapshot && bPayCondSnapshot.card_enabled) ? `
+  <div class="cblock" style="margin-top:10px;">
     <div class="crow">
-      <span class="ck">Valor original</span>
-      <span class="cv">${R(bPayCondSnapshot.original_value)}</span>
-    </div>
-    ${bPayCondSnapshot.card_enabled ? `
-    <div class="crow">
-      <span class="ck">Cartão de crédito (+${bPayCondSnapshot.rates.card_surcharge_percent}%)</span>
-      <span class="cv" style="font-weight:600;">${R(bPayCondSnapshot.card_total)}</span>
+      <span class="ck">Cartão de crédito</span>
+      <span class="cv" style="font-weight:700;">${R(bPayCondSnapshot.card_total)}</span>
     </div>
     ${bPayCondSnapshot.installment_options.length > 0 ? `
     <div class="crow">
-      <span class="ck">Parcelamento disponível</span>
+      <span class="ck">Parcelamento</span>
       <span class="cv">${bPayCondSnapshot.installment_options.map(o => `${o.count}x de ${R(o.installment_amount)}`).join(' · ')}</span>
-    </div>` : ''}` : ''}
+    </div>` : ''}
     ${bPayCondSnapshot.pix_enabled ? `
     <div class="crow">
-      <span class="ck">PIX à vista (−${bPayCondSnapshot.rates.pix_discount_percent}%)</span>
-      <span class="cv" style="font-weight:600;color:#15803d;">${R(bPayCondSnapshot.pix_total)}</span>
+      <span class="ck">PIX à vista</span>
+      <span class="cv" style="font-weight:700;color:#15803d;">${R(bPayCondSnapshot.pix_total)} <span style="font-weight:500;color:#4d7c0f;">(${bPayCondSnapshot.rates.pix_discount_percent}% de desconto)</span></span>
     </div>` : ''}
-  </div>
+  </div>` : ''}
 </div>` : ''}
 
 <!-- ── ARTE ENVIADA PELO CLIENTE ── -->
