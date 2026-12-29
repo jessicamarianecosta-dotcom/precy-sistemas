@@ -95,6 +95,16 @@ export interface BudgetPrintVM {
     pixLabel?: unknown
     /** Data URL do QR Code Pix já gerado pelo chamador (evita recomputar). */
     pixQrCodeDataUrl?: string
+    /** Condições de pagamento (PIX à vista com desconto / Cartão parcelado) — null quando nenhuma modalidade está ativa neste orçamento. */
+    paymentConditions?: {
+      pix_enabled: boolean
+      card_enabled: boolean
+      original_value: number
+      card_total: number
+      pix_total: number
+      rates: { card_surcharge_percent: number; pix_discount_percent: number }
+      installment_options: { count: number; installment_amount: number }[]
+    } | null
   }
   customer: {
     name?: unknown
@@ -165,6 +175,7 @@ export function renderBudgetPrintHTML(vm: BudgetPrintVM): string {
   const bPixType = pixTypeLabel(b.pixType as string | undefined)
   const bPixLbl  = X(b.pixLabel ?? '')
   const bPixQrCode = b.pixQrCodeDataUrl ?? ''
+  const bPayCondSnapshot = b.paymentConditions ?? null
 
   /* ── Financeiro ── */
   const bSub  = Number(b.subtotal) || vm.items.reduce((s,i) => s + (Number(i.subtotal)||0), 0)
@@ -696,6 +707,33 @@ ${bPixKey ? `
       ${bPixLbl  ? `<div class="pix-row"><span class="ck">Titular</span><span class="cv">${bPixLbl}</span></div>` : ''}
     </div>
     ${bPixQrCode ? `<img class="pix-qr" src="${bPixQrCode}" alt="QR Code Pix">` : ''}
+  </div>
+</div>` : ''}
+
+<!-- ── CONDIÇÕES DE PAGAMENTO (PIX à vista / Cartão parcelado) ── -->
+${bPayCondSnapshot && (bPayCondSnapshot.pix_enabled || bPayCondSnapshot.card_enabled) ? `
+<div class="slbl">Condições de Pagamento</div>
+<div class="pix-w">
+  <div class="cblock">
+    <div class="crow">
+      <span class="ck">Valor original</span>
+      <span class="cv">${R(bPayCondSnapshot.original_value)}</span>
+    </div>
+    ${bPayCondSnapshot.card_enabled ? `
+    <div class="crow">
+      <span class="ck">Cartão de crédito (+${bPayCondSnapshot.rates.card_surcharge_percent}%)</span>
+      <span class="cv" style="font-weight:600;">${R(bPayCondSnapshot.card_total)}</span>
+    </div>
+    ${bPayCondSnapshot.installment_options.length > 0 ? `
+    <div class="crow">
+      <span class="ck">Parcelamento disponível</span>
+      <span class="cv">${bPayCondSnapshot.installment_options.map(o => `${o.count}x de ${R(o.installment_amount)}`).join(' · ')}</span>
+    </div>` : ''}` : ''}
+    ${bPayCondSnapshot.pix_enabled ? `
+    <div class="crow">
+      <span class="ck">PIX à vista (−${bPayCondSnapshot.rates.pix_discount_percent}%)</span>
+      <span class="cv" style="font-weight:600;color:#15803d;">${R(bPayCondSnapshot.pix_total)}</span>
+    </div>` : ''}
   </div>
 </div>` : ''}
 

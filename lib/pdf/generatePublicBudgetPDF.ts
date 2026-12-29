@@ -17,6 +17,7 @@ export interface PublicBudgetPrintData {
   items: Record<string, unknown>[]
   art_files: { file_name: string; file_url: string }[]
   pix: { key: string; type: string | null; label: string | null; qrCodeBase64: string } | null
+  payment_conditions?: Record<string, unknown> | null
 }
 
 export function generatePublicBudgetPDF(data: PublicBudgetPrintData): void {
@@ -59,6 +60,7 @@ export function generatePublicBudgetPDF(data: PublicBudgetPrintData): void {
       pixType: pix?.type,
       pixLabel: pix?.label,
       pixQrCodeDataUrl: pix?.qrCodeBase64,
+      paymentConditions: data.payment_conditions as any ?? null,
     },
     customer: {
       name: b.customer_name,

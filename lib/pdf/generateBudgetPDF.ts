@@ -14,6 +14,7 @@ import { buildPixPayload, sanitizeTxid } from '@/lib/pix/brcode'
 import QRCode from 'qrcode'
 import type { OrderFile } from '@/components/orders/types'
 import { renderBudgetPrintHTML, openBudgetPrintWindow, type BudgetPrintVM } from '@/lib/pdf/budgetPrintTemplate'
+import { buildPaymentConditionsSnapshot, DEFAULT_PAYMENT_CONDITION_RATES, type PaymentConditionRates } from '@/lib/orders/paymentConditions'
 
 interface PDFParams {
   budget:  Record<string, unknown>
@@ -53,6 +54,12 @@ export async function generateBudgetPDF({ budget, items, company, fileName, artF
 
   /* ── Itens — fonte única via getBudgetItems ── */
   const effectiveItems = getBudgetItems(budget, items)
+
+  /* ── Condições de pagamento (PIX/Cartão) — mesmas taxas congeladas no orçamento ── */
+  const payCondRates: PaymentConditionRates = b.payment_terms?.rates ?? DEFAULT_PAYMENT_CONDITION_RATES
+  const paymentConditions = (b.payment_pix_enabled || b.payment_card_enabled)
+    ? buildPaymentConditionsSnapshot(payCondRates, Number(b.total) || 0, !!b.payment_card_enabled, !!b.payment_pix_enabled)
+    : null
 
   /* ── Arte enviada pelo cliente ── */
   const artFileVMs = (artFiles ?? [])
@@ -98,6 +105,7 @@ export async function generateBudgetPDF({ budget, items, company, fileName, artF
       pixType: b.pix_type,
       pixLabel: b.pix_label,
       pixQrCodeDataUrl: bPixQrCode,
+      paymentConditions,
     },
     customer: {
       name: cust.name,
