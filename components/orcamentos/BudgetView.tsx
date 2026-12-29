@@ -21,6 +21,10 @@ import {
   type DesktopWhatsappMode,
 } from '@/lib/orders/whatsapp'
 import { useEffect } from 'react'
+import {
+  DEFAULT_PAYMENT_CONDITION_RATES, type PaymentConditionRates,
+  buildPaymentConditionsSnapshot,
+} from '@/lib/orders/paymentConditions'
 
 const STATUS_CONFIG: Record<string,{label:string;badge:string;icon:React.ElementType}> = {
   draft:     { label:'Rascunho',     badge:'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300',    icon:Clock       },
@@ -94,6 +98,21 @@ export function BudgetView({ budgetId, onEdit }: Props) {
       return r?.data??[]
     },
   })
+  const {data:companyPayCondSettings}=useQuery<any|null>({
+    queryKey:['payment-condition-settings',companyId],enabled:!!companyId,
+    queryFn:async()=>{
+      const r:any=await supabase.from('payment_condition_settings').select('*').eq('company_id',companyId!).maybeSingle()
+      return r?.data??null
+    },
+  })
+  const liveRates:PaymentConditionRates = companyPayCondSettings ? {
+    card_surcharge_percent: Number(companyPayCondSettings.card_surcharge_percent)||0,
+    pix_discount_percent:   Number(companyPayCondSettings.pix_discount_percent)||0,
+    min_installment_amount: Number(companyPayCondSettings.min_installment_amount)||100,
+    max_installments_cap:   Number(companyPayCondSettings.max_installments_cap)||6,
+    installment_tiers:      Array.isArray(companyPayCondSettings.installment_tiers)&&companyPayCondSettings.installment_tiers.length>0
+      ? companyPayCondSettings.installment_tiers : DEFAULT_PAYMENT_CONDITION_RATES.installment_tiers,
+  } : DEFAULT_PAYMENT_CONDITION_RATES
   const filesByItem=(itemFiles??[]).reduce((acc:Record<string,any>,f:any)=>{
     if(!acc[f.budget_item_id])acc[f.budget_item_id]=f
     return acc
@@ -227,11 +246,19 @@ export function BudgetView({ budgetId, onEdit }: Props) {
         delivery_type: budget.delivery_type ?? null, delivery_fee: budget.delivery_fee ?? 0,
         delivery_addr: budget.delivery_addr ?? null, delivery_days: budget.delivery_days ?? null,
         production_days: budget.production_days ?? null,
+        // Mantém os toggles PIX/Cartão escolhidos no original, mas recalcula
+        // o snapshot com as taxas ATUAIS (duplicar é criar um novo documento,
+        // não deveria carregar taxas antigas congeladas)
+        payment_pix_enabled:  !!budget.payment_pix_enabled,
+        payment_card_enabled: !!budget.payment_card_enabled,
+        payment_terms: (budget.payment_pix_enabled||budget.payment_card_enabled)
+          ? buildPaymentConditionsSnapshot(liveRates, budget.total ?? 0, !!budget.payment_card_enabled, !!budget.payment_pix_enabled)
+          : null,
       }
       const { extractPixSnapshot } = await import('@/lib/company/pix')
       const pixSnapshot = extractPixSnapshot(companyData)
       let insRes: any = await (supabase.from('budgets') as any).insert([{ ...basePayload, ...extraPayload, ...pixSnapshot }]).select('id').single()
-      if (insRes?.error?.code === '42703' || (insRes?.error?.code === 'PGRST204' && /pix_(key|type|label)/.test(insRes.error.message || ''))) {
+      if (insRes?.error?.code === '42703' || insRes?.error?.code === 'PGRST204') {
         insRes = await (supabase.from('budgets') as any).insert([basePayload]).select('id').single()
       }
       if (insRes?.error) throw insRes.error
@@ -385,6 +412,29 @@ export function BudgetView({ budgetId, onEdit }: Props) {
               {budget.pay_condition==='avista'?'À vista':budget.pay_condition==='parcelado'?`Parcelado (${budget.installments}x)`:budget.pay_condition==='entrada'?`Entrada + Saldo (${fmt(Number(budget.signal_amount)||0)})`:budget.pay_condition==='prazo'?`Prazo (${budget.prazo_dias} dias)`:'—'}
             </span></p>
           </div>
+          {(budget.payment_pix_enabled||budget.payment_card_enabled)&&budget.payment_terms&&(
+            <div className="rounded-xl overflow-hidden border border-primary/15 divide-y divide-primary/10">
+              <div className="flex items-center justify-between px-3 py-2 bg-primary-50/40 dark:bg-primary/5">
+                <span className="text-xs text-text-muted dark:text-stone-400">Formas de pagamento oferecidas</span>
+                <span className="text-xs font-medium text-text-primary dark:text-stone-100">Valor original: {fmt(Number(budget.payment_terms.original_value)||0)}</span>
+              </div>
+              {budget.payment_card_enabled&&(
+                <div className="px-3 py-2 bg-white dark:bg-surface-dark space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-text-primary dark:text-stone-100">Cartão de crédito</span>
+                    <span className="text-sm font-bold text-primary">{fmt(Number(budget.payment_terms.card_total)||0)}</span>
+                  </div>
+                  <p className="text-[10px] text-text-muted dark:text-stone-500">Até {budget.payment_terms.max_installments}x</p>
+                </div>
+              )}
+              {budget.payment_pix_enabled&&(
+                <div className="flex items-center justify-between px-3 py-2 bg-white dark:bg-surface-dark">
+                  <span className="text-xs font-semibold text-text-primary dark:text-stone-100">PIX à vista</span>
+                  <span className="text-sm font-bold text-green-600 dark:text-green-400">{fmt(Number(budget.payment_terms.pix_total)||0)}</span>
+                </div>
+              )}
+            </div>
+          )}
           <div className="pt-2 border-t border-border dark:border-border-dark flex items-center justify-between">
             <span className="text-xs text-text-secondary dark:text-stone-400">
               Status do pagamento: <b className={budget.payment_status==='paid'?'text-success-dark dark:text-success':'text-text-primary dark:text-stone-100'}>

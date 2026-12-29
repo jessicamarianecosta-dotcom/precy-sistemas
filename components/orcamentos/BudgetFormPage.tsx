@@ -13,7 +13,7 @@ import {
   FileText, Plus, X, Loader2, Trash2,
   CheckCircle, Clock, Send, Eye,
   User, Package, CreditCard, Truck,
-  Search, Edit3, Minus, Info, Copy, Paperclip, ArrowLeft, Save,
+  Search, Edit3, Minus, Info, Copy, Paperclip, ArrowLeft, Save, Percent,
 } from 'lucide-react'
 import { calculateAreaM2, getDimBlock } from '@/lib/utils/dimensions'
 import { companyPickupAddressLines, companyPickupAddressText } from '@/lib/company/pickupAddress'
@@ -21,6 +21,10 @@ import { BudgetItemArtwork } from '@/components/orcamentos/BudgetItemArtwork'
 import { extractPixSnapshot } from '@/lib/company/pix'
 import { VariantPickerModal, type VariantSelection } from '@/components/produtos/VariantPickerModal'
 import { useProductsWithVariants } from '@/hooks/useProductsWithVariants'
+import {
+  DEFAULT_PAYMENT_CONDITION_RATES, type PaymentConditionRates,
+  buildPaymentConditionsSnapshot,
+} from '@/lib/orders/paymentConditions'
 
 interface BudgetItemVariation { id: string; label: string; quantity: number; total_price: number }
 interface BudgetItem {
@@ -113,6 +117,15 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
   const [changeVariantItem,setChangeVariantItem]=useState<BudgetItem|null>(null)
   const [payMethod,setPayMethod]=useState('')
   const [payCondition,setPayCond]=useState<'avista'|'parcelado'|'entrada'|'prazo'>('avista')
+  // Formas de pagamento do orçamento (PIX à vista / Cartão parcelado) — cada
+  // orçamento liga/desliga independentemente, sem obrigar nenhuma das duas.
+  const [pixPayEnabled,setPixPayEnabled]=useState(false)
+  const [cardPayEnabled,setCardPayEnabled]=useState(false)
+  // Taxas/regras congeladas no próprio orçamento (gravadas na criação, nunca
+  // reescritas por uma mudança futura nas Configurações). null = orçamento
+  // ainda não tem snapshot (novo, ou antigo antes deste recurso) — usa as
+  // Configurações atuais da empresa até salvar pela 1ª vez.
+  const [payCondRatesSnapshot,setPayCondRatesSnapshot]=useState<PaymentConditionRates|null>(null)
   const [installments,setInstall]=useState(2)
   const [signalAmt,setSignalAmt]=useState(0)
   const [signalMode,setSignalMode]=useState<'value'|'percent'>('value')
@@ -155,6 +168,23 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
       return r?.data??[]
     },
   })
+  // Taxas/regras atuais da empresa (Configurações → Pagamentos) — usadas como
+  // fallback para orçamentos sem snapshot próprio ainda (novos, ou antigos).
+  const {data:companyPayCondSettings}=useQuery<any|null>({
+    queryKey:['payment-condition-settings',companyId],enabled:!!companyId,
+    queryFn:async()=>{
+      const r:any=await supabase.from('payment_condition_settings').select('*').eq('company_id',companyId!).maybeSingle()
+      return r?.data??null
+    },
+  })
+  const liveRates:PaymentConditionRates = companyPayCondSettings ? {
+    card_surcharge_percent: Number(companyPayCondSettings.card_surcharge_percent)||0,
+    pix_discount_percent:   Number(companyPayCondSettings.pix_discount_percent)||0,
+    min_installment_amount: Number(companyPayCondSettings.min_installment_amount)||100,
+    max_installments_cap:   Number(companyPayCondSettings.max_installments_cap)||6,
+    installment_tiers:      Array.isArray(companyPayCondSettings.installment_tiers)&&companyPayCondSettings.installment_tiers.length>0
+      ? companyPayCondSettings.installment_tiers : DEFAULT_PAYMENT_CONDITION_RATES.installment_tiers,
+  } : DEFAULT_PAYMENT_CONDITION_RATES
   const {data:itemFiles,refetch:refetchItemFiles}=useQuery<import('@/components/orcamentos/types').BudgetItemFile[]>({
     queryKey:['budget-item-files',editingBudgetId],
     enabled:!!editingBudgetId,
@@ -217,6 +247,11 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
       setPrazoDays(Number((b as any).prazo_dias)||30)
       setPrazoDate((b as any).prazo_due_date?String((b as any).prazo_due_date).split('T')[0]:'')
       setIssueDate(b.created_at?new Date(b.created_at):new Date())
+      // Formas de pagamento (PIX/Cartão) — restaura toggles e o snapshot de
+      // taxas congelado neste orçamento (se já existir)
+      setPixPayEnabled(!!(b as any).payment_pix_enabled)
+      setCardPayEnabled(!!(b as any).payment_card_enabled)
+      setPayCondRatesSnapshot((b as any).payment_terms?.rates ?? null)
       setDelivType((b as any).delivery_type||'pickup')
       setDelivFee(Number((b as any).delivery_fee)||0)
       setDelivAddr((b as any).delivery_addr||'')
@@ -233,6 +268,10 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
   const subtotal=items.reduce((s,i)=>s+i.subtotal,0)
   const totalDisc=items.reduce((s,i)=>s+(i.unit_price*i.quantity*(i.discount/100)),0)+Number(globalDisc)
   const total=Math.max(0,subtotal+Number(deliveryFee)-totalDisc)
+  // Taxas efetivas deste orçamento: o snapshot congelado tem prioridade; só
+  // usa as Configurações atuais quando o orçamento ainda não tem nenhum.
+  const effectivePayCondRates:PaymentConditionRates = payCondRatesSnapshot ?? liveRates
+  const payCondPreview = buildPaymentConditionsSnapshot(effectivePayCondRates, total, cardPayEnabled, pixPayEnabled)
   const filteredCustomers=(customers??[]).filter(c=>clientSearch===''||c.name.toLowerCase().includes(clientSearch.toLowerCase()))
   const filteredProducts=(products??[]).filter(p=>prodSearch===''||p.name.toLowerCase().includes(prodSearch.toLowerCase()))
 
@@ -290,7 +329,7 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
           let budgetRes:any=await(supabase.from('budgets')as any)
             .insert([{company_id:companyId!,customer_id:finalCustomerId,status:'draft',budget_number:'',subtotal:0,discount:0,total:0,...pixSnapshot}])
             .select('id').single()
-          if(budgetRes?.error?.code==='42703'||(budgetRes?.error?.code==='PGRST204'&&/pix_(key|type|label)/.test(budgetRes.error.message||''))){
+          if(budgetRes?.error?.code==='42703'||budgetRes?.error?.code==='PGRST204'){
             budgetRes=await(supabase.from('budgets')as any)
               .insert([{company_id:companyId!,customer_id:finalCustomerId,status:'draft',budget_number:'',subtotal:0,discount:0,total:0}])
               .select('id').single()
@@ -422,8 +461,17 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
         valid_until: validUntil?new Date(validUntil).toISOString():null,
         subtotal, discount:totalDisc, total, status,
       }
+      // Formas de pagamento: congela as taxas na 1ª vez (criação) e, a cada
+      // save seguinte, recalcula só os VALORES (cartão/PIX/parcelas) com o
+      // total atual — sem nunca reescrever as taxas já congeladas, mesmo que
+      // as Configurações tenham mudado nesse meio-tempo.
+      const payCondRatesToFreeze = payCondRatesSnapshot ?? liveRates
+      const payCondSnapshot = buildPaymentConditionsSnapshot(payCondRatesToFreeze, total, cardPayEnabled, pixPayEnabled)
       const extraPayload={
         updated_at:      new Date().toISOString(),
+        payment_pix_enabled:  pixPayEnabled,
+        payment_card_enabled: cardPayEnabled,
+        payment_terms:        (pixPayEnabled||cardPayEnabled) ? payCondSnapshot : null,
         payment_method:  payMethod||null,
         pay_condition:   payCondition||null,
         installments:    installments>1?installments:null,
@@ -454,7 +502,7 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
 
       if(editingBudgetId){
         let updateRes:any=await(supabase.from('budgets')as any).update(budgetPayload).eq('id',editingBudgetId)
-        if(updateRes?.error?.code==='42703'){
+        if(updateRes?.error?.code==='42703'||updateRes?.error?.code==='PGRST204'){
           updateRes=await(supabase.from('budgets')as any).update(basePayload).eq('id',editingBudgetId)
         }
         if(updateRes?.error)throw updateRes.error
@@ -469,7 +517,7 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
         const pixSnapshot = extractPixSnapshot(companyData)
         let budgetRes:any = await(supabase.from('budgets')as any)
           .insert([{company_id:companyId!,...budgetPayload,...pixSnapshot,budget_number:''}]).select('id').single()
-        if(budgetRes?.error?.code==='42703'||(budgetRes?.error?.code==='PGRST204'&&/pix_(key|type|label)/.test(budgetRes.error.message||''))){
+        if(budgetRes?.error?.code==='42703'||budgetRes?.error?.code==='PGRST204'){
           budgetRes=await(supabase.from('budgets')as any)
             .insert([{company_id:companyId!,...basePayload,budget_number:''}]).select('id').single()
         }
@@ -948,6 +996,52 @@ export function BudgetFormPage({ budgetId: initialBudgetId, onSaved, onCancel }:
               </div>
             )
           })()}
+
+          <div className="pt-2 border-t border-border dark:border-stone-800">
+            <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-1 flex items-center gap-1.5">
+              <Percent size={12}/> Formas de pagamento
+            </p>
+            <p className="text-[11px] text-text-muted dark:text-stone-500 mb-2.5">
+              Opcional — ofereça PIX à vista com desconto e/ou cartão de crédito parcelado ao cliente no link público. Não afeta a condição acima.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5">
+              <button type="button" onClick={()=>setPixPayEnabled(v=>!v)}
+                className={clsx('flex items-center justify-between gap-2 py-2.5 px-3 rounded-xl border text-sm font-medium transition-all',pixPayEnabled?'border-primary bg-primary-50 dark:bg-primary/15 text-primary':'border-border dark:border-stone-700 text-text-secondary dark:text-stone-400 hover:border-primary/50')}>
+                <span>PIX à vista {effectivePayCondRates.pix_discount_percent>0&&`(−${effectivePayCondRates.pix_discount_percent}%)`}</span>
+                {pixPayEnabled?<CheckCircle size={15}/>:<span className="w-3.5 h-3.5 rounded-full border border-current opacity-40"/>}
+              </button>
+              <button type="button" onClick={()=>setCardPayEnabled(v=>!v)}
+                className={clsx('flex items-center justify-between gap-2 py-2.5 px-3 rounded-xl border text-sm font-medium transition-all',cardPayEnabled?'border-primary bg-primary-50 dark:bg-primary/15 text-primary':'border-border dark:border-stone-700 text-text-secondary dark:text-stone-400 hover:border-primary/50')}>
+                <span>Cartão de crédito {effectivePayCondRates.card_surcharge_percent>0&&`(+${effectivePayCondRates.card_surcharge_percent}%)`}</span>
+                {cardPayEnabled?<CheckCircle size={15}/>:<span className="w-3.5 h-3.5 rounded-full border border-current opacity-40"/>}
+              </button>
+            </div>
+            {(pixPayEnabled||cardPayEnabled)&&total>0&&(
+              <div className="rounded-xl overflow-hidden border border-primary/15 divide-y divide-primary/10">
+                <div className="flex items-center justify-between px-3 py-2 bg-primary-50/40 dark:bg-primary/5">
+                  <span className="text-xs text-text-muted dark:text-stone-400">Valor original</span>
+                  <span className="text-sm font-medium text-text-primary dark:text-stone-100">{fmt(total)}</span>
+                </div>
+                {cardPayEnabled&&(
+                  <div className="px-3 py-2 bg-white dark:bg-surface-dark space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-text-primary dark:text-stone-100">Cartão de crédito</span>
+                      <span className="text-sm font-bold text-primary">{fmt(payCondPreview.card_total)}</span>
+                    </div>
+                    <p className="text-[10px] text-text-muted dark:text-stone-500">
+                      Até {payCondPreview.max_installments}x de {fmt(payCondPreview.installment_options[payCondPreview.installment_options.length-1]?.installment_amount??payCondPreview.card_total)}
+                    </p>
+                  </div>
+                )}
+                {pixPayEnabled&&(
+                  <div className="flex items-center justify-between px-3 py-2 bg-white dark:bg-surface-dark">
+                    <span className="text-xs font-semibold text-text-primary dark:text-stone-100">PIX à vista</span>
+                    <span className="text-sm font-bold text-green-600 dark:text-green-400">{fmt(payCondPreview.pix_total)}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </section>
 
         {/* ── Entrega e prazos ── */}

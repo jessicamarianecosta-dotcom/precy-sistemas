@@ -25,6 +25,10 @@ import {
   type DesktopWhatsappMode,
 } from '@/lib/orders/whatsapp'
 import { extractPixSnapshot } from '@/lib/company/pix'
+import {
+  DEFAULT_PAYMENT_CONDITION_RATES, type PaymentConditionRates,
+  buildPaymentConditionsSnapshot,
+} from '@/lib/orders/paymentConditions'
 
 const STATUS_CONFIG: Record<string,{label:string;badge:string;dot:string;icon:React.ElementType}> = {
   draft:     { label:'Rascunho',    badge:'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300',    dot:'bg-stone-400',   icon:Clock       },
@@ -85,6 +89,21 @@ export default function OrcamentosPage() {
       return r?.data??[]
     },
   })
+  const {data:companyPayCondSettings}=useQuery<any|null>({
+    queryKey:['payment-condition-settings',companyId],enabled:!!companyId,
+    queryFn:async()=>{
+      const r:any=await supabase.from('payment_condition_settings').select('*').eq('company_id',companyId!).maybeSingle()
+      return r?.data??null
+    },
+  })
+  const liveRates:PaymentConditionRates = companyPayCondSettings ? {
+    card_surcharge_percent: Number(companyPayCondSettings.card_surcharge_percent)||0,
+    pix_discount_percent:   Number(companyPayCondSettings.pix_discount_percent)||0,
+    min_installment_amount: Number(companyPayCondSettings.min_installment_amount)||100,
+    max_installments_cap:   Number(companyPayCondSettings.max_installments_cap)||6,
+    installment_tiers:      Array.isArray(companyPayCondSettings.installment_tiers)&&companyPayCondSettings.installment_tiers.length>0
+      ? companyPayCondSettings.installment_tiers : DEFAULT_PAYMENT_CONDITION_RATES.installment_tiers,
+  } : DEFAULT_PAYMENT_CONDITION_RATES
 
   const filteredBudgets=(budgets??[]).filter((b:any)=>{
     if(!search.trim())return true
@@ -256,11 +275,16 @@ export default function OrcamentosPage() {
         delivery_addr:   b.delivery_addr ?? null,
         delivery_days:   b.delivery_days ?? null,
         production_days: b.production_days ?? null,
+        payment_pix_enabled:  !!b.payment_pix_enabled,
+        payment_card_enabled: !!b.payment_card_enabled,
+        payment_terms: (b.payment_pix_enabled||b.payment_card_enabled)
+          ? buildPaymentConditionsSnapshot(liveRates, b.total ?? 0, !!b.payment_card_enabled, !!b.payment_pix_enabled)
+          : null,
       }
       const pixSnapshot = extractPixSnapshot(companyData)
       let insRes: any = await (supabase.from('budgets') as any)
         .insert([{ ...basePayload, ...extraPayload, ...pixSnapshot }]).select('id').single()
-      if (insRes?.error?.code === '42703' || (insRes?.error?.code === 'PGRST204' && /pix_(key|type|label)/.test(insRes.error.message || ''))) {
+      if (insRes?.error?.code === '42703' || insRes?.error?.code === 'PGRST204') {
         insRes = await (supabase.from('budgets') as any)
           .insert([basePayload]).select('id').single()
       }
